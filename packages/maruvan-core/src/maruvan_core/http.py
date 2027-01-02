@@ -42,6 +42,7 @@ from .encoding import decode, header_charset, html_encoding
 from .errors import (
     AccessDenied,
     Blocked,
+    BrokenOff,
     ConnectionLost,
     InternalAddress,
     MaruvanError,
@@ -771,7 +772,7 @@ class HttpSession:
                 ) from exc
             except httpx.TransportError as exc:
                 if left <= 0 or certificate_required(exc):
-                    raise self._failure(request, exc) from exc
+                    raise self._broken_off(request, exc) from exc
                 left -= 1
                 attempt += 1
                 await self._pause(
@@ -785,6 +786,15 @@ class HttpSession:
         if isinstance(error, ConnectionLost | Unreachable):
             error.nothing_saved = not self.answered
         return error
+
+    def _broken_off(self, request: httpx.Request, exc: httpx.TransportError) -> MaruvanError:
+        """:meth:`_failure` of a request whose answer had begun."""
+        error = self._failure(request, exc)
+        if type(error) is not ConnectionLost:
+            return error
+        broken = BrokenOff(*error.args)
+        broken.nothing_saved = error.nothing_saved
+        return broken
 
     async def _send_request(
         self, request: httpx.Request, *, stream: bool, retries: int | None = None

@@ -21,6 +21,7 @@ from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
+from app_site import AppSite
 from crawl_site import CrawlSite
 from http_server import Handler, serve
 from maruvan_core.events import Emitter
@@ -999,6 +1000,28 @@ def test_fr_crw_09_short_outage_loses_no_url(
     assert manifest["stats"]["pages"] == 6 and manifest["stats"]["errors"] == 0
     assert [e for e in events if e["event"] == "wait" and "does not answer" in e["message"]]
     assert any("answers again" in str(e.get("message")) for e in events)
+
+
+def test_fr_crw_09_files_that_break_off_do_not_stop_the_crawl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some networks cut the large files of a site whose pages come whole: the site is there."""
+    site = AppSite()
+    files = [f"/big{n}.js" for n in range(4)]
+    site.put("/", "".join(f"<script src={name}></script>" for name in files) + "<a href=/next>n")
+    site.put("/next", "<title>Next</title>")
+    for name in files:
+        site.put(name, "/" * 40_000, "text/javascript")
+    site.breaks = dict.fromkeys(files, 99)
+    events: list[dict[str, Any]] = []
+    options = "    use_sitemaps: false\n    max_retries: 1\n    concurrency: 1\n"
+    with site.serve() as origin:
+        path = project(tmp_path, f"{origin}/", options)
+        result = run(path, tmp_path, events=Emitter(events.append))
+    assert result.exit_code == 0, result.message
+    assert result.manifest is not None
+    assert result.manifest["stats"]["pages"] == 2 and result.manifest["stats"]["errors"] == 4
+    assert not [e for e in events if e["event"] == "wait" and "does not answer" in e["message"]]
 
 
 # --- FR-CRW-18, FR-CRW-19: queue order and the goal of a capture ---------------------------

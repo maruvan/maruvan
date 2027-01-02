@@ -32,6 +32,14 @@ LISTS = ("pages.jsonl", "extraPages.jsonl")
 """The start pages, and those that the crawl found."""
 SKIPPED = "skippedPages.jsonl"
 FINAL_TEXT = "urn:textFinal:"
+LOST = {
+    "Request failed": "failed",
+    "Async load headers failed": "failed",
+    "Async fetch: skipping, possible response size mismatch": "failed",
+    "Failed to load response body": "unfinished",
+}
+"""What the log says of a file that did not come whole, and so has no record. ``unfinished`` may
+also be an answer that never ends, such as that of a chat: the page was closed before."""
 """The address of a record with the text of a page after it was scrolled."""
 REASONS = {
     "outOfScope": "scope",
@@ -109,6 +117,21 @@ class Site:
             if isinstance(url, str):
                 yield url, REASONS.get(reason, reason or "unknown")
 
+    def lost(self) -> Iterator[tuple[str, str]]:
+        """The addresses that a page asked for in vain. Each run has a log of its own, and the
+        crawler may have got in one what it did not get in another."""
+        for path in sorted((self.folder / "logs").glob("*.log")):
+            for row in _rows(path):
+                details = row.get("details")
+                reason = LOST.get(str(row.get("message")))
+                if reason is None or not isinstance(details, dict):
+                    continue
+                url = details.get("url")
+                if isinstance(url, str) and url.startswith(("http://", "https://")):
+                    if reason == "failed":
+                        reason = f"failed:{details.get('errorText') or 'network'}"
+                    yield url, reason
+
     def warcs(self) -> list[Path]:
         return sorted((self.folder / "archive").glob("*.warc.gz"))
 
@@ -120,6 +143,7 @@ class CrawlState(ImportState):
         *ImportState.SCHEMA,
         "CREATE TABLE IF NOT EXISTS skipped (url TEXT, reason TEXT, PRIMARY KEY (url, reason))"
         " WITHOUT ROWID",
+        "CREATE TABLE IF NOT EXISTS lost (url TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS texts (url TEXT PRIMARY KEY, text TEXT) WITHOUT ROWID",
         "CREATE TABLE IF NOT EXISTS opened (url TEXT PRIMARY KEY, status INTEGER) WITHOUT ROWID",
     )
@@ -131,6 +155,7 @@ class CrawlState(ImportState):
             if "-text-" in path.name:
                 self.db.executemany("INSERT OR REPLACE INTO texts VALUES (?, ?)", final_texts(path))
         self.db.executemany("INSERT OR IGNORE INTO skipped VALUES (?, ?)", site.skipped())
+        self.db.executemany("INSERT OR IGNORE INTO lost VALUES (?, ?)", site.lost())
         self.db.executemany(
             "INSERT INTO opened VALUES (?, ?) ON CONFLICT (url) DO UPDATE SET status ="
             " coalesce(excluded.status, status)",
@@ -158,6 +183,15 @@ class CrawlState(ImportState):
             " GROUP BY reason"
         )
         return dict(rows.fetchall())
+
+    def lost(self) -> list[tuple[str, str]]:
+        """What the pages asked for and the capture does not have, with the reason. A page that
+        was not opened is counted with the pages."""
+        rows = self.db.execute(
+            "SELECT url, reason FROM lost WHERE url NOT IN (SELECT url FROM cdx)"
+            " AND url NOT IN (SELECT url FROM opened) ORDER BY url"
+        )
+        return rows.fetchall()
 
     def statuses(self) -> Counter[int]:
         """How many pages ended with each status; 0: no answer came."""

@@ -468,6 +468,8 @@ class Visit:
         if missing is not None and not answer.main:
             if answer.method == "GET":
                 self.later.setdefault(answer.url, missing)
+            else:
+                self.failed.setdefault(answer.url, f"{missing}:{answer.method}")
             return
         sha1 = hashlib.sha1(answer.body).hexdigest()
         location = next((v for k, v in answer.headers if k.lower() == "location"), "")
@@ -859,6 +861,7 @@ class BrowserCrawl(Crawl):
             with suppress(Error, TimeoutError):
                 await asyncio.wait_for(page.close(), CLOSE_TIMEOUT)
             await traffic.drain(1.0)
+            traffic.give_up()
         if crash.is_set() or not window.open:
             raise PageCrashed(f"{mask_url(visit.url)}: the page crashed")
 

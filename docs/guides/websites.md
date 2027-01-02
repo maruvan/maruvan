@@ -243,6 +243,10 @@ pauses that grow from 30 seconds to 5 minutes, and do not lose their retries. Th
 on when the host answers again. A host that stays silent for `max_host_outage` (default
 `15m`) is given up. A host that never answered is given up after two failures.
 
+A file whose answer breaks off in the middle is asked for again, up to `max_retries` times. If it never comes
+whole, it is not saved: a warning and `logs/crawl.log.tsv` name it, and `stats.errors` counts it. The host is
+there, so the crawl does not wait for it.
+
 ### Traps and noise
 
 A crawl can fall into an endless calendar, a faceted search or a session id in every link.
@@ -640,6 +644,8 @@ sitemaps, [robots.txt](#robotstxt-and-politeness), [guards against traps](#traps
 - A redirect, also by a script, is judged by the rules of the project. When they do not let its target in, the
   target is not saved, although the browser has opened it.
 - An answer is written once, however many pages use it.
+- **A file that the browser did not get whole** is fetched again over HTTP. If it does not come whole then either,
+  it is [named and not saved](#robotstxt-and-politeness).
 
 An interrupted crawl continues: the pages that were open at that moment are opened again. When the
 browser crashes, it is started again.
@@ -749,6 +755,10 @@ options: [strategy reference](../reference/strategies.md#websitebrowsertrix).
   page could be opened is not kept.
 - **After an interruption** the same command goes on from the queue, which is saved every minute. An interrupted
   capture takes new values of `concurrency`, `max_bytes` and `max_duration`.
+- **Files that did not come whole** are not in the capture, and the crawler does not ask for them again. A warning
+  gives their number and names a few, `coverage.skipped` has them by reason, and the log of the crawler in
+  `logs/browsertrix-crawler.log` names all. The reason `unfinished` may also be an answer that never ends, such as
+  that of a chat on the page.
 - **The proxy** of the project works too, also one on your computer: `localhost` in `network.proxy` becomes the name
   that leads out of the container.
 
@@ -828,7 +838,8 @@ All options: [strategy reference](../reference/strategies.md#webpagebrowser).
 Every response the browser receives is written to WARC as it arrives. Bodies come
 decoded, so `Content-Encoding` is dropped from the recorded headers. Partial ranges of
 media and very large bodies are fetched again over HTTP and cut at `max_file_bytes`
-([ADR-0017](../adr/0017-browser-recording.md)). `robots.txt` and the per-host rate limit
+([ADR-0017](../adr/0017-browser-recording.md)). So are files that the browser did not get whole. What does not
+come whole then either is not saved, and a warning names it. `robots.txt` and the per-host rate limit
 apply as for `web.site.http`.
 
 ### What you get

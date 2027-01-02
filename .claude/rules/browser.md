@@ -28,7 +28,11 @@ Obscura and Lightpanda were tried in place of Chrome, over CDP, and lose pages a
 
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written to
 WARC as they arrive; bodies come decoded, so `Content-Encoding` is dropped; ranges and large bodies
-are fetched again over HTTP. Browser tests skip themselves when no browser is available.
+are fetched again over HTTP. So is a file that did not come whole. Chromium gives the half of a script
+as if it were all of it, and only `request.failure` tells (`is_cut_off`). It gives text decoded and
+without its byte order mark, so the length says something only for images and fonts. Of a script that
+stalls it reports no answer at all: `Traffic.give_up` takes what is still in flight when the page is
+closed. Browser tests skip themselves when no browser is available.
 
 ## Crawling a site
 

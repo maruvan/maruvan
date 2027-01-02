@@ -27,7 +27,7 @@ from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
 from maruvan_core.context import JobContext
 from maruvan_core.credentials import BROWSER_PROFILE, NAME_PATTERN
-from maruvan_core.errors import Blocked, MaruvanError, UsageError
+from maruvan_core.errors import Blocked, BrokenOff, MaruvanError, UsageError
 from maruvan_core.events import utc_now
 from maruvan_core.http import Captured, describe_error, proxy_hint
 from maruvan_core.ids import new_id
@@ -381,6 +381,8 @@ class BrowserCapture:
         """Latest GET response record of each URL: record ids plus ``status``."""
         self.fetch_later: dict[str, str] = {}
         """URLs to fetch over HTTP after the page, with the reason."""
+        self.silent_hosts: set[str] = set()
+        """Hosts that gave no answer to what the browser had waited for in vain."""
         self.crawl_log: list[tuple[Any, ...]] = []
         self.skipped_log: list[tuple[Any, ...]] = []
         self.stats = Stats()
@@ -533,12 +535,12 @@ class BrowserCapture:
 
     # --- HTTP fetches outside the browser -------------------------------------------------
 
-    async def _capture(self, url: str, max_bytes: int) -> Captured:
+    async def _capture(self, url: str, max_bytes: int, retries: int = 1) -> Captured:
         host = urlsplit(url).netloc.lower()
         async with self.limiter.semaphore(host):
             await self.limiter.wait_turn(host)
             return await self.ctx.http.capture(
-                url, max_bytes=max_bytes, retries=1, stream_limit=STREAM_LIMIT
+                url, max_bytes=max_bytes, retries=retries, stream_limit=STREAM_LIMIT
             )
 
     def _write_captured(self, captured: Captured, kind: str) -> dict[str, str]:
@@ -586,15 +588,24 @@ class BrowserCapture:
 
     async def _fetch_chain(self, url: str, reason: str) -> None:
         current = url
+        slow = reason == "unfinished"  # the browser waited for it already: it gets one more try
         for _ in range(MAX_REDIRECTS + 1):
+            host = urlsplit(current).netloc.lower()
+            if slow and host in self.silent_hosts:
+                self.skip(current, reason)
+                return
             if self.robots.policy == "all":
                 await self.robots.load(current)
                 if not self.robots.allowed(current):
                     self.skip(current, "robots.txt")
                     return
             try:
-                captured = await self._capture(current, int(self.opts.max_file_bytes))
+                captured = await self._capture(
+                    current, int(self.opts.max_file_bytes), retries=0 if slow else 1
+                )
             except Exception as exc:
+                if slow and not isinstance(exc, BrokenOff):
+                    self.silent_hosts.add(host)  # such as a tracker that the network closes
                 self.stats.errors += 1
                 self.skip(current, f"failed:{describe_error(exc)}")
                 self.ctx.events.warning(f"{mask_url(current)}: {describe_error(exc)}")
@@ -763,9 +774,13 @@ class BrowserCapture:
         finally:
             await page.close()
             await self.drain(1.0)
+            self.traffic.give_up()
         await self.fetch_media()
         if result.final_url is not None:
             result.record = self.recorded.get(urldefrag(result.final_url)[0])
+            if result.record is None and result.error is None:
+                result.error = "the page did not come whole, so it is not recorded"
+                self.ctx.events.warning(f"{mask_url(url)}: {result.error}")
         self._write_page_resources(result)
         self.ctx.events.emit(
             "log",
@@ -880,12 +895,7 @@ class BrowserCapture:
         index = WebIndex(package.data / "web")
         index.entries = self.entries
         for result in saved:
-            assert result.final_url is not None
-            if result.record is None:
-                self.ctx.events.warning(
-                    f"{mask_url(result.final_url)}: the page itself was not recorded"
-                )
-                continue
+            assert result.final_url is not None and result.record is not None
             index.add_page(
                 url=mask_url(result.final_url),
                 warc_date=result.record["date"],

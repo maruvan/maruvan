@@ -416,6 +416,45 @@ def test_fr_crw_02_answers_of_the_network_are_told(
     assert "host.containers.internal:255.255.255.255" in call
 
 
+def test_files_that_did_not_come_whole_are_told(
+    tmp_path: Path, site: Site, engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The crawler leaves them out of the WARC and says so only in its log."""
+    home, about, report = three(site)
+    cut = {"errorText": "net::ERR_CONTENT_LENGTH_MISMATCH", "type": "Script", "status": 200}
+    home["lost"] = [
+        ("Request failed", {**cut, "url": f"{site.url}/app.js?token=SECRET4242"}),
+        ("Request failed", {**cut, "url": f"{site.url}/app.js?token=SECRET4242"}),
+        ("Failed to load response body", {"url": f"{site.url}/stuck.js", "message": "closed"}),
+        # it came with the next page
+        ("Request failed", {**cut, "url": f"{site.url}/later.css"}),
+        # a page that could not be opened is counted as a page
+        ("Request failed", {**cut, "url": f"{site.url}/gone"}),
+        (
+            "Async fetch: skipping, possible response size mismatch",
+            {"url": f"{site.url}/film.mp4", "size": 16384, "expected": 50_000_000},
+        ),
+        ("Skipping Link; not in scope", {"url": "https://elsewhere.example/"}),
+    ]
+    about["loads"] = [{"url": f"{site.url}/later.css", "mime": "text/css", "body": "a{}"}]
+    engine.site(home, about, report, {"url": f"{site.url}/gone", "status": 0})
+    told: list[str] = []
+    events = Emitter()
+    monkeypatch.setattr(events, "warning", told.append)
+    result = run(tmp_path, f"{site.url}/", events=events)
+    capture_of(result)
+    made = manifest(result)
+    assert made["coverage"]["skipped"] == [
+        {"reason": "failed:net::ERR_CONTENT_LENGTH_MISMATCH", "count": 1},
+        {"reason": "failed:network", "count": 1},
+        {"reason": "unfinished", "count": 1},
+    ]
+    assert made["coverage"]["pages"]["failed"] == 1 and made["stats"]["errors"] == 3
+    [warning] = [one for one in told if "did not get whole" in one]
+    assert "have them: 3, such as" in warning and "/stuck.js" in warning
+    assert "token=<masked>" in warning and "SECRET4242" not in warning
+
+
 def test_fr_crw_02_the_proxy_of_this_computer_stays_reachable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

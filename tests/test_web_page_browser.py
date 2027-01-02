@@ -21,6 +21,7 @@ from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
+from app_site import AppSite
 from browser_fixture import browser_available
 from http_server import serve
 from maruvan_core.exitcodes import ExitCode
@@ -333,6 +334,48 @@ def test_failed_page_makes_the_capture_partial(tmp_path: Path, base_url: str) ->
     assert result.capture_dir is not None
     rows = (result.capture_dir / "data" / PAGES).read_text(encoding="utf-8").splitlines()
     assert [json.loads(row)["record"] is None for row in rows] == [False, True]
+
+
+def test_a_file_that_the_network_cut_is_not_saved_as_whole(tmp_path: Path) -> None:
+    site = AppSite()
+    whole = "/" * 40_000
+    names = ["/once.js", "/never.js", "/stuck.js"]
+    site.put(
+        "/", "<title>Files</title>" + "".join(f"<script async src={n}></script>" for n in names)
+    )
+    for name in names:
+        site.put(name, whole, "text/javascript")
+    site.breaks = {"/once.js": 1, "/never.js": 99}
+    site.hangs = {"/stuck.js"}
+    network = FAST + "  timeouts: {read: 1s}\n"
+    with site.serve() as origin:
+        options = "    wait_timeout: 1\n    autoscroll: false\n"
+        result = run(project(tmp_path, f"{origin}/", options, network), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir is not None, result.message
+    saved = {r["uri"]: r["body"] for r in records(result.capture_dir) if r["type"] == "response"}
+    assert saved[f"{origin}/once.js"] == whole.encode()
+    assert not {f"{origin}/never.js", f"{origin}/stuck.js"} & saved.keys()
+    assert result.manifest is not None and result.manifest["stats"]["errors"] == 2
+    # what came at the second try is not named as lost
+    assert {"reason": "failed", "count": 2} in result.manifest["coverage"]["skipped"]
+
+
+def test_a_page_that_the_network_cut_is_no_capture_of_it(tmp_path: Path) -> None:
+    """The browser shows the half that came, but there is nothing to record."""
+    site = AppSite()
+    for path in ("/", "/cut"):
+        site.put(path, "<!DOCTYPE html><title>Long</title>" + "<p>more</p>" * 4000)
+    site.breaks = {"/cut": 99}
+    plain = "    screenshot: false\n    autoscroll: false\n"
+    with site.serve() as origin:
+        alone = run(project(tmp_path, f"{origin}/cut", plain), tmp_path)
+        options = f"    urls: [{origin}/cut]\n{plain}"
+        both = run(project(tmp_path, f"{origin}/", options), tmp_path)
+    assert alone.exit_code == ExitCode.ERROR and "did not come whole" in (alone.message or "")
+    assert both.exit_code == ExitCode.PARTIAL and both.manifest is not None, both.message
+    whole, cut = both.manifest["coverage"]["pages"]
+    assert "error" not in whole and "did not come whole" in cut["error"]
+    assert both.manifest["stats"]["pages"] == 1
 
 
 def test_fr_rec_02_secret_url_parameters_are_masked(tmp_path: Path, base_url: str) -> None:

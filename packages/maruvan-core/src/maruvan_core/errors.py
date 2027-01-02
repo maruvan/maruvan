@@ -75,6 +75,11 @@ class ConnectionLost(MaruvanError):
     error_class = "network"
 
 
+class BrokenOff(ConnectionLost):
+    """The server answered, but the body did not come whole. It is the trouble of this answer:
+    the host is there."""
+
+
 class Unavailable(MaruvanError):
     exit_code = ExitCode.UNAVAILABLE
     error_class = "unavailable"

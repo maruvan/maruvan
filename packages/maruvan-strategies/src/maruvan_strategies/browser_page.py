@@ -40,10 +40,12 @@ QUIET_PERIOD = 0.5
 """A quiet network: no request in flight for this long, as Playwright's networkidle."""
 MEDIA_PLAY_SECONDS = 1.0
 NO_BODY = frozenset({204, 301, 302, 303, 304, 307, 308})
+FILES = frozenset({"script", "stylesheet", "image", "font"})
+"""What a page cannot be shown without. Other requests, such as a feed, may have no end."""
 WARC_NOTE = (
     "browser recording: responses as the browser received them, HTTP/2 stored as HTTP/1.1; "
     "payloads are decoded by the browser, so Content-Encoding is removed and Content-Length "
-    "is the stored size; bodies the browser cannot return are fetched again over HTTP/1.1 "
+    "is the stored size; bodies the browser cannot return whole are fetched again over HTTP/1.1 "
     "with Accept-Encoding: identity"
 )
 PROFILE_RISK = (
@@ -77,7 +79,8 @@ class Answer:
     resource: str = "other"
     """What asked for it, in the words of the browser: ``script``, ``image``, ``fetch``."""
     missing: str | None = None
-    """Why the browser cannot give the body: ``partial``, ``large`` or ``body_unavailable``."""
+    """Why the browser cannot give the whole body: ``partial``, ``large``, ``cut_off``,
+    ``unfinished`` or ``body_unavailable``."""
 
 
 class Keeper(Protocol):
@@ -95,9 +98,11 @@ class Traffic:
     def __init__(self, keeper: Keeper, *, proxied: bool) -> None:
         self.keeper = keeper
         self.proxied = proxied
-        self.pending: dict[asyncio.Task[None], str] = {}
-        """Answers being read, with their addresses."""
+        self.pending: dict[asyncio.Task[None], Response] = {}
+        """Answers being read."""
         self.inflight: set[Request] = set()
+        self.unanswered: set[Request] = set()
+        """Requests in flight for which the browser has shown no answer."""
         self._count = 0
 
     def listen(self, target: BrowserContext | Page) -> None:
@@ -112,22 +117,28 @@ class Traffic:
 
     def _on_request(self, request: Request) -> None:
         self.inflight.add(request)
+        self.unanswered.add(request)
 
     def _on_finished(self, request: Request) -> None:
         self.inflight.discard(request)
+        self.unanswered.discard(request)
 
     def _on_failed(self, request: Request) -> None:
         self.inflight.discard(request)
+        if request not in self.unanswered:
+            return  # its answer is being read, and its keeper hears what became of it
+        self.unanswered.discard(request)
         if request.url.startswith(("http://", "https://")):
             self.keeper.skip(request.url, f"failed:{request.failure or 'unknown'}")
 
     def _on_response(self, response: Response) -> None:
+        self.unanswered.discard(response.request)
         if not response.url.startswith(("http://", "https://")):
             return  # data:, blob: and the like are not network exchanges
         self._count += 1
         date = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         task = asyncio.ensure_future(self._read(response, self._count, date))
-        self.pending[task] = response.url
+        self.pending[task] = response
         task.add_done_callback(lambda done: self.pending.pop(done, None))
 
     async def _read(self, response: Response, number: int, date: str) -> None:
@@ -137,7 +148,7 @@ class Traffic:
         try:
             self.keeper.keep(await self._answer(response, number, date))
         except Error as exc:  # the page or the browser went away
-            self.keeper.skip(url, "unfinished")
+            self._lose(response)
             log.debug("response of %s lost: %s", url, exc)
         except Exception as exc:  # one response must not break the capture
             self.keeper.broken(url, exc)
@@ -164,23 +175,11 @@ class Traffic:
             except Error as exc:
                 missing = "body_unavailable"
                 log.debug("no body for %s: %s", url, exc)
+            else:
+                if is_cut_off(request, headers, len(body)):
+                    body, missing = b"", "cut_off"
         if missing is not None and not (main or frame):
-            # nothing of it is kept, so nothing more is asked
-            return Answer(
-                number,
-                date,
-                method,
-                url,
-                [],
-                None,
-                status,
-                "",
-                headers,
-                b"",
-                None,
-                missing=missing,
-                resource=request.resource_type,
-            )
+            return missed(request, missing)  # nothing of it is kept, so nothing more is asked
         request_headers = clean(await request.headers_array())
         if header(request_headers, "host") is None:
             request_headers.insert(0, ("Host", urlsplit(url).netloc))
@@ -229,12 +228,73 @@ class Traffic:
                 break
             await asyncio.wait(set(self.pending), timeout=remaining)
         left = dict(self.pending)
-        for task, url in left.items():
+        for task, response in left.items():
             task.cancel()
-            self.keeper.skip(url, "unfinished")
+            self._lose(response)
         if left:
             await asyncio.gather(*left, return_exceptions=True)
         return len(left)
+
+    def _lose(self, response: Response) -> None:
+        """An answer that did not come to its end. Without a file of its own the page is not
+        whole, so the keeper gets to know it as any other that the browser cannot give."""
+        if _is_file(response.request):
+            self.keeper.keep(missed(response.request, "unfinished"))
+        else:
+            self.keeper.skip(response.url, "unfinished")
+
+    def give_up(self) -> None:
+        """The page is closed. The browser says nothing of the files that it still waited for,
+        nor that a script has begun to come."""
+        for request in self.unanswered:
+            if _is_file(request):
+                self.keeper.keep(missed(request, "unfinished"))
+        self.unanswered.clear()
+
+
+def missed(request: Request, missing: str) -> Answer:
+    """An answer that the browser did not give whole. Nothing of it is kept."""
+    return Answer(
+        number=0,
+        date="",
+        method=request.method,
+        url=request.url,
+        request_headers=[],
+        request_body=None,
+        status=0,
+        reason="",
+        headers=[],
+        body=b"",
+        ip=None,
+        resource=request.resource_type,
+        missing=missing,
+    )
+
+
+def is_cut_off(request: Request, headers: list[tuple[str, str]], size: int) -> bool:
+    """Whether the connection ended before the body did. The browser gives what came until then
+    as if it were all, and says only of the request that it failed.
+
+    The length alone tells it of images and fonts: the browser gives other files as text, where
+    a byte order mark is gone and the encoding is another one."""
+    if request.failure:
+        return True
+    length = header(headers, "content-length")
+    return (
+        request.resource_type in ("image", "font")
+        and header(headers, "content-encoding") is None
+        and length is not None
+        and length.isdigit()
+        and size < int(length)
+    )
+
+
+def _is_file(request: Request) -> bool:
+    return (
+        request.method == "GET"
+        and request.resource_type in FILES
+        and request.url.startswith(("http://", "https://"))
+    )
 
 
 # --- behaviors ----------------------------------------------------------------------------
