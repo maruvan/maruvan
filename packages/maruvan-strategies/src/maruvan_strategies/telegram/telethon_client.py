@@ -22,7 +22,7 @@ from contextlib import aclosing, contextmanager
 from pathlib import Path
 from typing import Any
 
-from maruvan_core import __version__
+from maruvan_core import __version__, bandwidth
 from maruvan_core.credentials import TelegramSession
 from maruvan_core.errors import ConnectionLost, Unreachable
 
@@ -658,7 +658,9 @@ class TelethonClient:
                     raise MediaUnavailable("Telegram gave no file for this message")
                 if max_bytes is not None and len(photo) > max_bytes:
                     raise MediaTooLarge(f"{len(photo)} bytes")
-                return dest.write_bytes(photo)
+                written = dest.write_bytes(photo)
+                await bandwidth.shared().take(written)
+                return written
             document = handle.document
             offset = dest.stat().st_size if resume and dest.exists() else 0
             offset -= offset % CHUNK
@@ -672,6 +674,8 @@ class TelethonClient:
                         written += len(chunk)
                         if max_bytes is not None and written > max_bytes:
                             raise MediaTooLarge(f"more than {max_bytes} bytes")
+                        # FR-NET-07: the next part is not asked for before its time
+                        await bandwidth.shared().take(len(chunk))
             return written
         except StaleReference:
             raise
@@ -694,7 +698,7 @@ class TelethonClient:
             )
         if photo is None:
             return False
-        dest.write_bytes(photo)
+        await bandwidth.shared().take(dest.write_bytes(photo))
         return True
 
 

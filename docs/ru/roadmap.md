@@ -287,9 +287,9 @@
 - [Импорт выгрузок Telegram Desktop](guides/local-imports.md#telegram-importtelegram_desktop), папкой или одним ZIP (`import.telegram_desktop`, `maruvan import`) — готово.
 - [Импорт вывода wparc и ydiskarc](guides/local-imports.md#вывод-wparc-и-ydiskarc-importwparc-importydiskarc) (`import.wparc`, `import.ydiskarc`, `maruvan import`) — готово.
 - [Списки ссылок в интерфейсе](guides/interface.md#сохранить-список-ссылок) — готово.
+- [Общее ограничение скорости загрузки](guides/large-captures.md#оставить-часть-канала-свободной) для всех снимков компьютера (`bandwidth`) — готово.
 - Страница о **месте на диске**, которое занимают коллекции, проекты и виды данных,
-  общее **ограничение скорости загрузки**, скриншоты двух снимков рядом и график числа элементов в
-  снимках проекта.
+  скриншоты двух снимков рядом и график числа элементов в снимках проекта.
 
 ## 0.8 — настольное приложение
 

@@ -394,7 +394,7 @@ class BrowserCapture:
             headful=opts.headful,
             profile=opts.profile,
         )
-        self.traffic = Traffic(self, proxied=self.session.proxy is not None)
+        self.traffic = Traffic(self, self.session)
 
     # --- recording ------------------------------------------------------------------------
 
@@ -652,7 +652,7 @@ class BrowserCapture:
         session.warn()
         if self.opts.pdf and self.opts.headful:
             self.ctx.events.warning("pdf needs a headless browser: no PDF with headful: true")
-        async with async_playwright() as playwright:
+        async with session.gate, async_playwright() as playwright:
             browser = await session.launch(playwright)
             try:
                 self.ctx.warc_info.update(session.warc_info(self.robots.policy))
@@ -721,7 +721,7 @@ class BrowserCapture:
             try:
                 response = await page.goto(url, wait_until="commit", timeout=timeout_ms)
             except Error as exc:
-                result.error = _navigation_error(exc)
+                result.error = self.session.explain(url, _navigation_error(exc))
                 self.stats.errors += 1
                 self.skip(url, f"failed:{result.error}")
                 self.ctx.events.warning(f"{mask_url(url)}: {result.error}")

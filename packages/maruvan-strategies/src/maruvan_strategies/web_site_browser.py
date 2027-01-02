@@ -645,7 +645,7 @@ class BrowserCrawl(Crawl):
         from playwright.async_api import async_playwright
 
         self.session.warn()
-        async with async_playwright() as playwright:
+        async with self.session.gate, async_playwright() as playwright:
             self.playwright = playwright
             try:
                 self.window = await self._start(playwright)
@@ -827,7 +827,7 @@ class BrowserCrawl(Crawl):
     async def _open(self, window: Window, visit: Visit, brief: bool) -> None:
         from playwright.async_api import Error
 
-        traffic = Traffic(visit, proxied=self.session.proxy is not None)
+        traffic = Traffic(visit, self.session)
         crash = asyncio.Event()
         try:
             page = await window.context.new_page()
@@ -889,7 +889,8 @@ class BrowserCrawl(Crawl):
             await traffic.drain(SETTLE_TIMEOUT)
             if visit.answered:
                 return  # an error without a page, an empty answer, a download
-            raise _failure(visit.url, exc, self.opts.wait_timeout) from exc
+            said = self.session.explain(visit.url, str(exc))
+            raise _failure(visit.url, exc, said, self.opts.wait_timeout) from exc
         if brief or response is None or not await self._shows(visit.url, response):
             await traffic.drain(SETTLE_TIMEOUT)
             return
@@ -1247,13 +1248,13 @@ def _is_crash(exc: BaseException) -> bool:
     return any(mark in text for mark in ("crashed", "has been closed", "Connection closed"))
 
 
-def _failure(url: str, exc: Exception, timeout: int) -> MaruvanError:
+def _failure(url: str, exc: Exception, said: str, timeout: int) -> MaruvanError:
     """The error of an address that did not answer, of the class that a request over HTTP would
-    give: the crawl judges the host by it (FR-CRW-09)."""
+    give: the crawl judges the host by it (FR-CRW-09). ``said`` is what the browser said."""
     from playwright.async_api import TimeoutError as Slow
 
     shown = mask_url(url)
-    found = re.search(r"net::ERR_([A-Z0-9_]+)", str(exc))
+    found = re.search(r"net::ERR_([A-Z0-9_]+)", said)
     code = found[1] if found else ""
     error: MaruvanError
     if isinstance(exc, Slow) or "TIMED_OUT" in code:

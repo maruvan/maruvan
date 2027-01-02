@@ -761,6 +761,8 @@ options: [strategy reference](../reference/strategies.md#websitebrowsertrix).
   that of a chat on the page.
 - **The proxy** of the project works too, also one on your computer: `localhost` in `network.proxy` becomes the name
   that leads out of the container.
+- **The [bandwidth limit](large-captures.md#leave-some-of-the-line-free)** of your computer holds for the crawler on macOS
+  and Windows. On Linux it does not, and a warning says so.
 
 ### What you get
 

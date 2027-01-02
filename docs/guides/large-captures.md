@@ -254,6 +254,37 @@ continues it.
 `MARUVAN_MIN_FREE_SPACE` sets another reserve, such as `2GB` for a small disk; `0` turns
 the check off. See [Storage and environment](../reference/storage-and-environment.md).
 
+### Leave some of the line free
+
+Since 0.7. A long capture can take the whole internet connection. Put a limit into your
+[settings file](../reference/storage-and-environment.md#the-settings-file), and everything that Maruvan
+downloads on this computer stays under it together, however many captures run (FR-NET-07):
+
+```yaml
+bandwidth: 2MB
+```
+
+The value is how much may come in a second: `2MB`, or `20Mbit` in the unit of internet providers. `0` is no limit.
+For one run, set the variable instead; it wins over the file:
+
+```bash
+MARUVAN_BANDWIDTH=500KB maruvan run project.yaml
+```
+
+- A capture that runs takes a new value of the file within seconds, so you can lower the limit in the morning and
+  raise it in the evening.
+- The limit holds for the browser, yt-dlp, wparc and ydiskarc too. They get a local proxy of Maruvan that counts what
+  they load. If you set a limit while such a program runs, it holds for the program from its next start.
+- **Browsertrix Crawler on Linux is the exception**: its container does not reach that proxy. A warning says so, and the crawl
+  downloads as fast as it can. On macOS and Windows the limit holds.
+- The limit is an average over a few seconds. Short bursts above it are normal.
+- With a low limit pages open slowly in a browser. Raise `wait_timeout` of `web.page.browser` and
+  `web.site.browser`, or `page_timeout` of `web.site.browsertrix`, or a page is saved before all of it has come.
+- What goes past the limit: the installation of tools and container images, messages of Telegram (its files are counted),
+  and the hosts of `NO_PROXY` when an external program uses your proxy.
+
+The limit is about your line. How often Maruvan asks one site is a setting of the project, `network.per_host_rps`.
+
 ## Look inside the crawl queue
 
 A `web.site.http` crawl keeps its queue while it runs and while it is interrupted. If the

@@ -44,4 +44,6 @@ needs the user's yes to download:
 - It asks for each HTML page twice, through Node and in the browser.
 - It prints its expressions to the log: they look like addresses and `urlsplit` raises for them (`warc.mask_written_url`).
 - Autoscroll leaves a page alone that does not listen to `scroll` and does not grow.
+- With a bandwidth limit it goes through the gate (`network.md`) at `maruvan-gate`, a name that `resolver_rules` leaves alone. It knows
+  the password of SOCKS5 but none of an HTTP proxy. Not on Linux, where a container does not reach `127.0.0.1` of the computer.
 - In the container `localhost` is the container. An address of this computer in `host_overrides` or `proxy` becomes `host-gateway`.

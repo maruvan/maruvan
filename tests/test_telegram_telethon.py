@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from bandwidth_fixture import Counted
 from maruvan_core.credentials import CredentialStore
 from maruvan_core.errors import ConnectionLost, Unreachable
 
@@ -537,6 +538,28 @@ def test_a_full_disk_is_no_error_of_telegram(
         download(client, FullPath(tmp_path / "document"), chunks=chunks)
     with pytest.raises(OSError, match="No space left"):
         download(client, FullPath(tmp_path / "photo"), photo=photo)
+
+
+def test_fr_net_07_files_keep_the_limit(
+    client: adapter.TelethonClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted = Counted(monkeypatch, tmp_path)
+
+    async def chunks(document: Any, **options: Any) -> AsyncIterator[bytes]:
+        for _ in range(3):
+            yield bytes(50_000)
+
+    async def photo(handle: Any, file: Any, **options: Any) -> bytes | None:
+        return bytes(40_000)
+
+    assert download(client, tmp_path / "video.part", chunks=chunks) == 150_000
+    assert counted.bytes == 150_000
+    assert download(client, tmp_path / "photo.part", photo=photo) == 40_000
+    assert counted.bytes == 190_000
+    client._client = SimpleNamespace(download_profile_photo=photo)
+    chat = port.ChatInfo(1, "channel", "News")
+    assert asyncio.run(client.download_chat_photo(chat, tmp_path / "chat"))
+    assert counted.bytes == 230_000
 
 
 def test_photos_are_written_whole(client: adapter.TelethonClient, tmp_path: Path) -> None:

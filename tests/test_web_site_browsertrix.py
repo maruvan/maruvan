@@ -13,12 +13,14 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 from warcio.archiveiterator import ArchiveIterator
 
+from bandwidth_fixture import Counted
 from container_fixture import FakeEngine
 from maruvan_core import __version__
 from maruvan_core.containers import ENGINE_ENV
@@ -31,6 +33,7 @@ from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.tools import Tool
 from maruvan_strategies.browsertrix import settings as settings_module
+from maruvan_strategies.browsertrix import strategy as strategy_module
 from maruvan_strategies.browsertrix.expressions import any_of, javascript
 from maruvan_strategies.browsertrix.settings import Pace, Planner, resolver_rules
 from maruvan_strategies.browsertrix.strategy import (
@@ -258,6 +261,30 @@ def test_fr_net_02_a_proxy_of_this_computer(
         context(tmp_path, agent), opts, Pace(1, 1), "x", public=False
     )
     assert option(args, "--userAgent") == "Agent/1" and "--userAgentSuffix" not in args
+
+
+@pytest.mark.parametrize("system", ["darwin", "linux"])
+def test_fr_net_07_the_crawler_goes_through_the_gate(
+    tmp_path: Path, site: Site, engine: FakeEngine, monkeypatch: pytest.MonkeyPatch, system: str
+) -> None:
+    Counted(monkeypatch, tmp_path)
+    monkeypatch.setattr(strategy_module, "sys", SimpleNamespace(platform=system))
+    engine.site(*three(site))
+    events: list[dict[str, Any]] = []
+    capture_of(run(tmp_path, f"{site.url}/", events=Emitter(events.append)))
+    [call] = engine.runs
+    told = [e for e in events if "the bandwidth limit does not hold" in str(e.get("message"))]
+    if system == "linux":
+        # its container does not reach a port of 127.0.0.1: the user is told
+        assert len(told) == 1 and "--proxyServer" not in call
+        return
+    assert told == []
+    way = urlsplit(option(call, "--proxyServer"))
+    assert way.scheme == "socks5" and way.hostname == "maruvan-gate" and way.password
+    assert "maruvan-gate:host-gateway" in call
+    assert way.password not in json.dumps(events)
+    # the rules for the pages of a public site leave the gate alone
+    assert "maruvan-gate" not in resolver_rules() and "*.internal" in resolver_rules()
 
 
 # --- scope and rules ------------------------------------------------------------------------

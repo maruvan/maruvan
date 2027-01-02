@@ -17,6 +17,7 @@ from jsonschema import Draft202012Validator
 from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
+from bandwidth_fixture import Counted
 from ftp_server import FtpConfig, Link, Tree, serve_ftp
 from maruvan_core.detect import detect_sync, normalize_url
 from maruvan_core.errors import ConnectionLost, Unreachable
@@ -253,6 +254,17 @@ def test_mirror_folder_with_mlsd(tmp_path: Path, server: str, config: FtpConfig)
 
     assert events[-1]["event"] == "finished" and events[-1]["exit_code"] == 0
     assert any(e["event"] == "progress" and e["phase"] == "download" for e in events)
+
+
+def test_fr_net_07_a_download_keeps_the_limit(
+    tmp_path: Path, server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted = Counted(monkeypatch, tmp_path)
+    result = run(write_project(tmp_path, f"{server}/pub/"), tmp_path / "storage")
+    assert result.exit_code == 0, result.message
+    assert result.capture_dir is not None
+    assert BIG in files_of(result.capture_dir).values()
+    assert counted.bytes >= 0.7 * len(BIG)
 
 
 def test_list_only_server(tmp_path: Path, config: FtpConfig) -> None:
