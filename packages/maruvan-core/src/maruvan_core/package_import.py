@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import IO, Any
+from typing import IO, Any, Literal
 
 from jsonschema import Draft202012Validator
 
@@ -58,6 +58,9 @@ from .warc import MASK
 BAG = "bagit.txt"
 PROJECT_FILE = "project.yaml"
 STAGING = ".import-"
+Watch = Callable[[Literal["copying", "checking"], int, int], None]
+"""Called after each file with what is done, the bytes of it and those of the package. What it
+raises stops the import, and nothing of the package stays."""
 _CHUNK = 1 << 20
 _MAX_TAG_FILE = 1 << 30
 """``maruvan.json`` is read into memory: a larger one is refused."""
@@ -71,6 +74,10 @@ class InvalidPackage(MaruvanError):
     def __init__(self, message: str, problems: list[dict[str, Any]] | None = None) -> None:
         super().__init__(message)
         self.problems = problems or []
+
+
+class NoSpace(UsageError):
+    """The disk of the storage has no room for the package."""
 
 
 @dataclass(frozen=True)
@@ -148,6 +155,7 @@ def import_package(
     strategies: Mapping[str, type[Strategy]],
     *,
     say: Callable[[str], None] | None = None,
+    watch: Watch | None = None,
 ) -> Imported:
     """Verify the package at ``source`` and put its capture into the storage."""
     with _opened(source) as package:
@@ -168,7 +176,7 @@ def import_package(
         size = package.size()
         space = disk_space(storage.root)
         if size > space.usable:
-            raise UsageError(
+            raise NoSpace(
                 f"{source} takes {gigabytes(size)}, but the disk of {space.path} has "
                 f"{gigabytes(space.free)} free and keeps {gigabytes(space.reserve)} free "
                 "(FR-JOB-09): free space or use another storage"
@@ -181,10 +189,10 @@ def import_package(
             if say is not None:
                 large = f" ({gigabytes(size)})" if size >= 10**8 else ""
                 say(f"copying {source}{large}")
-            package.copy_to(staged)
+            package.copy_to(staged, _told(watch, "copying", size))
             if say is not None:
                 say(f"checking {capture_id}")
-            files, payload = _verify(staged, source)
+            files, payload = _verify(staged, source, _told(watch, "checking", size))
             if project_dir is not None:
                 share_package(staged, SharedFiles.of_project(project_dir), staging / "spare")
             sync_tree(staged)
@@ -239,6 +247,12 @@ def import_package(
         bytes=payload,
         warnings=warnings,
     )
+
+
+def _told(
+    watch: Watch | None, what: Literal["copying", "checking"], total: int
+) -> Callable[[int], None] | None:
+    return None if watch is None else lambda done: watch(what, min(done, total), total)
 
 
 # --- where a package goes -----------------------------------------------------------------
@@ -338,7 +352,8 @@ class _Folder:
     def size(self) -> int:
         return sum((self.root / path).stat().st_size for path in self._files)
 
-    def copy_to(self, target: Path) -> None:
+    def copy_to(self, target: Path, told: Callable[[int], None] | None = None) -> None:
+        done = 0
         for relative in self._files:
             place = target / relative
             place.parent.mkdir(parents=True, exist_ok=True)
@@ -346,6 +361,9 @@ class _Folder:
                 shutil.copyfile(self.root / relative, place)
             except OSError as exc:
                 raise MaruvanError(f"cannot copy {self.root / relative}: {exc}") from exc
+            done += place.stat().st_size
+            if told is not None:
+                told(done)
 
 
 class _Zip:
@@ -392,8 +410,9 @@ class _Zip:
     def size(self) -> int:
         return sum(info.file_size for info in self.entries.values())
 
-    def copy_to(self, target: Path) -> None:
+    def copy_to(self, target: Path, told: Callable[[int], None] | None = None) -> None:
         root = target.resolve()
+        done = 0
         for path, info in self.entries.items():
             place = target / path
             if not place.resolve().is_relative_to(root):  # such as a drive letter on Windows
@@ -404,6 +423,9 @@ class _Zip:
             # zipfile gives at most the declared size, which the free space was checked for
             with self._reading(str(path)), self.archive.open(info) as stream:
                 self._write(stream, place)
+            done += info.file_size
+            if told is not None:
+                told(done)
 
     def _write(self, stream: IO[bytes], place: Path) -> None:
         try:
@@ -476,11 +498,11 @@ def _manifest(raw: bytes, source: Path) -> dict[str, Any]:
     return manifest
 
 
-def _verify(staged: Path, source: Path) -> tuple[int, int]:
+def _verify(staged: Path, source: Path, told: Callable[[int], None] | None) -> tuple[int, int]:
     """Check every file against the BagIt manifests; the payload files and their bytes."""
     if not (staged / TAG_MANIFEST).is_file():
         raise InvalidPackage(_not_a_package(source, TAG_MANIFEST))
-    report = verify_capture(staged)
+    report = verify_capture(staged, told=told)
     if not report.valid:
         first = report.problems[0]
         more = f" and {len(report.problems) - 1} more" if len(report.problems) > 1 else ""

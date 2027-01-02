@@ -56,6 +56,8 @@ from .models import (
     FileList,
     FileListQuery,
     FilesAbout,
+    Import,
+    ImportRequest,
     JobDetail,
     JobQuery,
     Jobs,
@@ -115,6 +117,9 @@ from .models import (
     Strategies,
     Templates,
     Timeline,
+    Upload,
+    Uploads,
+    UploadsRequest,
     UsageRequest,
     VideoDetail,
     VideoItemQuery,
@@ -151,6 +156,8 @@ class Route:
     """False: the request that gets the token."""
     storage: bool = True
     """False: works while the disk of the storage is away."""
+    file: bool = False
+    """The body is a file of any size. ``call`` reads it as it comes."""
 
     def match(self, path: str) -> dict[str, str] | None:
         pattern = _PARAMETER.sub(r"(?P<\1>[^/]+)", self.path)
@@ -178,6 +185,12 @@ ROUTES = (
     Route("GET", "/batches/{batch_id}", Api.get_batch, Batch, query=LanguageQuery),
     Route("DELETE", "/batches/{batch_id}", Api.cancel_batch, Batch),
     Route("POST", "/batches/{batch_id}/again", Api.detect_again, Batch, AgainRequest, status=202),
+    Route("POST", "/uploads", Api.announce_files, Uploads, UploadsRequest, status=201),
+    Route("PUT", "/uploads/{upload_id}", Api.receive_file, Upload, file=True),
+    Route("DELETE", "/uploads/{upload_id}", Api.remove_file, Upload),
+    Route("POST", "/imports", Api.import_files, Import, ImportRequest, status=202),
+    Route("GET", "/imports/{import_id}", Api.get_import, Import),
+    Route("DELETE", "/imports/{import_id}", Api.cancel_import, Import),
     Route("GET", "/strategies", Api.strategies, Strategies, storage=False),
     Route("GET", "/templates", Api.templates, Templates, storage=False),
     Route("GET", "/collections", Api.collections, Collections),
@@ -396,6 +409,12 @@ def find(method: str, path: str) -> tuple[Route, dict[str, str]]:
     raise ApiError(404, "not_found", f"no such path: {PREFIX}{path}")
 
 
+def takes_file(method: str, path: str) -> bool:
+    """Whether the body of a request to this path is a file, with any size."""
+    path = path.removeprefix(PREFIX)
+    return any(one.file and one.method == method and one.match(path) is not None for one in ROUTES)
+
+
 def openapi() -> dict[str, Any]:
     """The description of the API, OpenAPI 3.1."""
     taken = {model for route in ROUTES for model in (route.body, route.query) if model}
@@ -438,6 +457,12 @@ def openapi() -> dict[str, Any]:
             operation["requestBody"] = {
                 "required": required,
                 "content": _json(names[(route.body, "validation")]),
+            }
+        if route.file:
+            schema = {"type": "string", "format": "binary"}
+            operation["requestBody"] = {
+                "required": True,
+                "content": {"application/octet-stream": {"schema": schema}},
             }
         if not route.token:
             operation["security"] = []

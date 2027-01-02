@@ -42,6 +42,7 @@ from maruvan_core.describe import describe
 from maruvan_core.detect import PROBE_DEADLINE_S
 from maruvan_core.diskspace import configured_reserve, disk_space
 from maruvan_core.drafts import Choice, default_name, draft_project
+from maruvan_core.dropped import dropped_name, is_used_up
 from maruvan_core.errors import ConflictError, MaruvanError, UsageError
 from maruvan_core.export import MANIFEST, capture_summary, personal_data_reasons
 from maruvan_core.keep import KeepRules, change_keep, plan_captures, stored_keep
@@ -53,7 +54,7 @@ from maruvan_core.package import UNFINISHED
 from maruvan_core.plugin_api import Strategy, localized
 from maruvan_core.project import ProjectFileError, load_project
 from maruvan_core.registry import discover_strategies
-from maruvan_core.rename import renamed_to
+from maruvan_core.rename import free_name
 from maruvan_core.runner import RunRequest as CaptureRequest
 from maruvan_core.runner import run_project
 from maruvan_core.scheduler import (
@@ -126,6 +127,8 @@ from .models import (
     FileList,
     FileListQuery,
     FilesAbout,
+    Import,
+    ImportRequest,
     Job,
     JobDetail,
     JobLimit,
@@ -191,6 +194,9 @@ from .models import (
     Templates,
     Timeline,
     UnfinishedCapture,
+    Upload,
+    Uploads,
+    UploadsRequest,
     UsageRequest,
     VideoDetail,
     VideoItemQuery,
@@ -210,6 +216,7 @@ from .models import (
 from .packages import Packages
 from .searches import Searches
 from .trees import Trees
+from .uploads import Content, Drops
 from .usages import Usages
 from .views import Views
 
@@ -219,7 +226,6 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "attention": WAITING,
     "finished": tuple(state for state in STATES if state not in (*ACTIVE, *WAITING)),
 }
-MAX_NAME = 60
 
 
 def capture_folder(catalog: Catalog, root: Path, capture_id: str) -> Path:
@@ -252,6 +258,7 @@ class Api:
         differences: Differences,
         histories: Histories,
         detections: Detections,
+        drops: Drops,
         usages: Usages,
         *,
         workers: int,
@@ -274,6 +281,7 @@ class Api:
         self.differences = differences
         self.histories = histories
         self.detections = detections
+        self.drops = drops
         self.usages = usages
         self.workers = workers
         self.worker_running = worker_running
@@ -388,6 +396,39 @@ class Api:
         batch = self.detections.again(batch_id, body.detection_ids, tls_verify=body.tls_verify)
         return batch_document(batch, self.catalog, self.language)
 
+    # --- files that were dropped on the page -------------------------------------------
+
+    def announce_files(self, body: UploadsRequest) -> Uploads:
+        """Name files before they are sent (FR-UI-14): what each of them is for, and whether the
+        disk has room for all."""
+        return self.drops.announce(body.files)
+
+    def receive_file(self, upload_id: str, body: Content) -> Upload:
+        """Send the content of a file. A list of links gives its links and is not kept."""
+        return self.drops.receive(upload_id, body)
+
+    def remove_file(self, upload_id: str) -> Upload:
+        """Forget a file that was not imported."""
+        return self.drops.remove(upload_id)
+
+    def import_files(self, body: ImportRequest) -> Import:
+        """Import files that were sent: web archives as new projects, and packages of Maruvan into
+        theirs. The event ``import.updated`` tells how it goes."""
+        return self.drops.start(body.upload_ids, together=body.together, run=self._run_new)
+
+    def _run_new(self, project_id: str, folder: Path) -> str:
+        return self._queue(project_id, folder, fresh=False).job_id
+
+    def get_import(self, import_id: str) -> Import:
+        """An import: what became of each file."""
+        return self.drops.get(import_id)
+
+    def cancel_import(self, import_id: str) -> Import:
+        """Stop an import. What is imported already stays."""
+        return self.drops.cancel(import_id)
+
+    # --- strategies and templates ------------------------------------------------------
+
     def strategies(self) -> Strategies:
         """The installed strategies with the JSON Schemas of their options."""
         found = describe()["strategies"]
@@ -462,6 +503,7 @@ class Api:
         except ProjectFileError:
             data = {}  # edited by hand and broken: its captures are still there
         target, strategy = data.get("target") or {}, data.get("strategy") or {}
+        path = str(target.get("path") or "")
         job = None
         job_id = open_job_of(self.catalog, project_id)
         if job_id is not None:
@@ -478,6 +520,7 @@ class Api:
                 "captures": project_captures(self.catalog, project_id),
                 "unfinished": _unfinished(folder),
                 "job": job,
+                "dropped": dropped_name(path) if is_used_up(folder, path) else None,
             }
         )
 
@@ -1107,13 +1150,7 @@ class Api:
             sync_project(self.catalog, self.root, self.storage.project_dir(collection, name))
             found = find_listed(self.catalog, collection=collection, name=name)
             details["project_id"] = None if found is None else found["project_id"]
-        number = 2
-        while True:
-            free = f"{name[: MAX_NAME - len(str(number)) - 1].rstrip('-')}-{number}"
-            taken = self.storage.project_dir(collection, free).exists()
-            if not taken and renamed_to(self.storage, collection, free) is None:
-                break
-            number += 1
+        free = free_name(self.storage, collection, name)
         return ApiError(409, "project_exists", str(exc), free_name=free, **details)
 
 

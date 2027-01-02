@@ -71,10 +71,13 @@ def operations(paths: dict[str, Any]) -> str:
             parameters = operation.get("parameters", [])
             answer = next(v for k, v in operation["responses"].items() if k != "default")
             body = operation.get("requestBody")
+            content = body["content"] if body else {}
+            sent = content.get("application/json")
             fields = {
                 "path": group([p for p in parameters if p["in"] == "path"]),
                 "query": group([p for p in parameters if p["in"] == "query"]),
-                "body": type_of(body["content"]["application/json"]["schema"]) if body else "",
+                # a file is sent by api/upload.ts
+                "body": type_of(sent["schema"]) if sent else "Blob" if content else "",
                 "answer": type_of(answer["content"]["application/json"]["schema"]),
             }
             types.append(f"  /** {operation['summary']} */")

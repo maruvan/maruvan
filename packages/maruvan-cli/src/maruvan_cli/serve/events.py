@@ -66,6 +66,7 @@ EVENTS = {
     "detect.finished": "detection_id and state.",
     "detect.batch": "batch_id and state (running, done) of a list of links: more of them are "
     "recognized now, or it is ready.",
+    "import.updated": "import_id and state (running, done) of an import of dropped files.",
     "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
     "the files that it knows by name only. ready: it knows more than before, so ask again.",
     "usage.updated": "state (counting, ready, failed) and files: how many files of the storage are "

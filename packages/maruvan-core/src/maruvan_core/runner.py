@@ -55,6 +55,7 @@ from .credentials import KINDS, REF_RE, Credentials, CredentialStore, parse_ref
 from .detect import DEFAULT_PORTS, detect
 from .diskspace import DiskGuard, disk_space, estimate_warning
 from .drafts import Policy, choose
+from .dropped import DROPPED, dropped_name, forget_dropped
 from .errors import (
     Blocked,
     ConflictError,
@@ -1085,6 +1086,8 @@ async def _run(
             ),
         )
         request.events.state("awaiting_input")
+    elif request.register:
+        _forget_dropped(request.events, registered.directory, str(target.get("path") or ""))
     request.events.finished(exit_code, state, output.message)
     return RunResult(
         exit_code,
@@ -1651,8 +1654,26 @@ def local_source(project_dir: Path, value: str) -> Path:
         path = project_dir / path
     path = path.resolve()
     if not path.exists():
+        name = dropped_name(value)
+        if name is not None:
+            what = f"{name}, which was" if name else "what was"
+            raise Unavailable(
+                f"{what} dropped on the page is not here any more: a finished capture has all of "
+                "it. To import it once more, drop it again or use `maruvan import`"
+            )
         raise Unavailable(f"target.path {value!r} not found ({path})")
     return path
+
+
+def _forget_dropped(events: Emitter, project_dir: Path, value: str) -> None:
+    """Free the space of a file that was dropped on the page (ADR-0073): the capture has it."""
+    try:
+        if forget_dropped(project_dir, value):
+            events.emit("log", level="info", message="the copy of the dropped file is deleted")
+    except OSError as exc:
+        events.warning(
+            f"the copy of the dropped file stays in {project_dir / DROPPED}: {exc.strerror or exc}"
+        )
 
 
 # counts of a plan that each take at least one request, most precise first

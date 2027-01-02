@@ -122,6 +122,38 @@
     "capture_damaged": {
       "title": "Ein Snapshot ist beschädigt",
       "action": "Seine Dateien haben sich nach dem Speichern verändert. Wählen Sie einen anderen Snapshot oder stellen Sie diesen aus einer Kopie wieder her."
+    },
+    "unknown_file": {
+      "title": "Maruvan nimmt diese Datei hier nicht an",
+      "action": "Ablegen lassen sich Listen von Links, Webarchive (WARC, WACZ) und Pakete von Maruvan. Für andere Exporte gibt es den Befehl maruvan import."
+    },
+    "empty_file": {
+      "title": "Die Datei ist leer",
+      "action": "Vielleicht ist sie nicht vollständig heruntergeladen. Wählen Sie eine andere Datei."
+    },
+    "bad_list": {
+      "title": "Die Liste lässt sich nicht lesen",
+      "action": "Es geht ein Text mit einem Link in jeder Zeile, eine CSV-Tabelle mit einer Spalte „url“ oder Lesezeichen, die ein Browser exportiert hat. Die Kodierung ist UTF-8."
+    },
+    "no_links": {
+      "title": "In der Datei sind keine Links",
+      "action": "Schreiben Sie einen Link in jede Zeile oder wählen Sie eine andere Datei."
+    },
+    "bad_file": {
+      "title": "Die Datei lässt sich nicht importieren",
+      "action": "Sie ist beschädigt oder nicht das, was ihr Name sagt. Holen Sie sie noch einmal; die Details sagen, was nicht stimmt."
+    },
+    "no_space": {
+      "title": "Auf dem Datenträger ist nicht genug Platz",
+      "action": "Schaffen Sie Platz oder importieren Sie die Dateien in Teilen."
+    },
+    "too_many_files": {
+      "title": "Zu viele Dateien",
+      "action": "Importieren Sie sie in Teilen, oder legen Sie sie in einen Ordner und verwenden Sie den Befehl maruvan import."
+    },
+    "file_unreadable": {
+      "title": "Der Browser kann die Datei nicht lesen",
+      "action": "Sie wurde nach der Auswahl geändert, verschoben oder gelöscht. Wählen Sie sie noch einmal."
     }
   },
   "type": {
@@ -239,6 +271,40 @@
     "storage": "Speicher",
     "storage_free": "{{free}} von {{total}} frei",
     "version": "Maruvan {{version}}"
+  },
+  "drop": {
+    "choose": "Dateien auswählen…",
+    "hint": "Oder ziehen Sie sie irgendwo auf die Seite: Listen von Links (TXT, CSV, Lesezeichen), Webarchive (WARC, WACZ) und Pakete von Maruvan (ZIP).",
+    "here": "Legen Sie die Dateien hier ab",
+    "what": "Listen von Links, Webarchive (WARC, WACZ) und Pakete von Maruvan",
+    "from_lists_one": "{{shown}} Link aus {{names}} steht im Feld. Sehen Sie ihn an und drücken Sie „Erkennen“.",
+    "from_lists_other": "{{shown}} Links aus {{names}} stehen im Feld. Sehen Sie sie an und drücken Sie „Erkennen“.",
+    "folder": "Ein Ordner lässt sich nicht ablegen. Importieren Sie ihn im Terminal:",
+    "title": "Dateien für den Import",
+    "kind_archive": "Webarchiv",
+    "kind_package": "Paket von Maruvan",
+    "leave_out": "Weglassen",
+    "leave_out_file": "{{name}} weglassen",
+    "archives": "Webarchive",
+    "apart": "Ein Projekt für jede Datei",
+    "together": "Ein Projekt für alle Dateien: Sie sind Teile eines Crawls",
+    "no_room": "Der Import braucht für eine Weile etwa {{needed}}, und {{free}} sind frei. Schaffen Sie Platz oder importieren Sie die Dateien in Teilen.",
+    "import": "Importieren",
+    "copying": "In den Speicher kopiert: {{done}} von {{total}}",
+    "copying_label": "Kopieren in den Speicher",
+    "stay": "Lassen Sie diese Seite offen, bis die Dateien kopiert sind.",
+    "importing": "Import",
+    "imported": "Import beendet",
+    "ready": "Bearbeitet: {{done}} von {{total}}",
+    "close": "Schließen",
+    "waits": "Wartet, bis es an der Reihe ist.",
+    "cancelled": "Nicht importiert.",
+    "reading": "Wird gelesen…",
+    "checking": "Prüfung der Dateien: {{done}} von {{total}}",
+    "queued": "Das Projekt ist angelegt, sein Snapshot ist in der Warteschlange:",
+    "present": "Der Speicher hatte diesen Snapshot schon:",
+    "new_project": "Als neues Projekt importiert:",
+    "added": "In das Projekt importiert:"
   },
   "unavailable": {
     "none": {
@@ -544,7 +610,9 @@
     "changes_first": "erster Snapshot",
     "changes_none": "keine Änderungen",
     "changes_compare": "vergleichen",
-    "tab_settings": "Einstellungen"
+    "tab_settings": "Einstellungen",
+    "dropped": "Dieses Projekt wurde aus {{name}} angelegt, das auf der Seite abgelegt wurde. Der Snapshot enthält die ganze Datei, daher ist ihre Kopie gelöscht. Um die Datei noch einmal zu importieren, legen Sie sie wieder ab.",
+    "dropped_files": "Dieses Projekt wurde aus Dateien angelegt, die auf der Seite abgelegt wurden. Der Snapshot enthält sie ganz, daher sind ihre Kopien gelöscht. Um die Dateien noch einmal zu importieren, legen Sie sie wieder ab."
   },
   "changes": {
     "one": "Bisher gibt es nur einen Snapshot. Nach dem nächsten zeigt dieser Tab, was sich geändert hat.",

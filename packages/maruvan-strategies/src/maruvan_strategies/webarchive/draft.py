@@ -21,9 +21,18 @@ LOOKED_AT = 8 * 1024 * 1024
 """The first page of a WARC file is looked for in so many bytes at its beginning."""
 
 
-def archive_project(path: Path) -> str:
+def archive_project(
+    path: Path,
+    *,
+    called: str | None = None,
+    target_path: str | None = None,
+    made_by: str = "maruvan import",
+) -> str:
     """The text of a project file that imports the web archive at ``path``. Its title and its
-    address are those that the archive has; otherwise the name of the file and its first page."""
+    address are those that the archive has; otherwise the name of the file and its first page.
+
+    ``called`` is what the user knows a folder as whose name says nothing, and ``target_path``
+    is the path in the file when the archive goes to another place before it is imported."""
     path = path.expanduser().resolve()
     sources = [source for source in sources_at(path) if source.kind != "unread"]
     if not any(_has_records(source) for source in sources):  # no project is left behind
@@ -32,16 +41,16 @@ def archive_project(path: Path) -> str:
     if len(sources) == 1:
         title, url = _about(sources[0])
     url = url or next((found for one in sources if (found := _first_page(one))), "")
-    stem = _stem(path)
+    stem = called or _stem(path)
     doc = CommentedMap()
     doc["maruvan"] = "1.1"
     doc["kind"] = "project"
     # the title of a program, such as "My Web Archive", says less than a name that a person gave
     doc["name"] = slugify(stem) or slugify(title) or "web-archive"
     doc["title"] = shorten(title) or shorten(stem) or "Web archive"
-    doc["description"] = f"Web archive imported from {path.name}."
+    doc["description"] = f"Web archive imported from {called or path.name}."
     target = CommentedMap()
-    target["path"] = portable_path(path)
+    target["path"] = target_path or portable_path(path)
     if url and mask_url(url) == url:  # an address with a key in it stays in the archive only
         target["url"] = url
     target["type"] = "export.warc"
@@ -50,7 +59,7 @@ def archive_project(path: Path) -> str:
     strategy["id"] = "import.warc"
     doc["strategy"] = strategy
     stamp = dt.datetime.now(dt.UTC).date().isoformat()
-    doc.yaml_set_start_comment(f"Created by `maruvan import` on {stamp}.")
+    doc.yaml_set_start_comment(f"Created by `{made_by}` on {stamp}.")
     yaml = YAML(typ="rt")
     yaml.width = 4096
     buffer = io.StringIO()
@@ -100,12 +109,17 @@ def _first_page(source: Source) -> str:
 
 
 def _stem(path: Path) -> str:
-    name = path.name
     if path.is_file() and kind_of(path) is not None:
-        for ending in (".open", ".gz", ".xz", ".warc", ".wacz"):
-            if name.lower().endswith(ending):
-                name = name[: -len(ending)]
+        return stem_of(path.name)
+    return " ".join(path.name.split())
+
+
+def stem_of(name: str) -> str:
+    """The name of a web archive without its endings."""
+    for ending in (".open", ".gz", ".xz", ".warc", ".wacz"):
+        if name.lower().endswith(ending):
+            name = name[: -len(ending)]
     return " ".join(name.split())
 
 
-__all__ = ["archive_project"]
+__all__ = ["archive_project", "stem_of"]

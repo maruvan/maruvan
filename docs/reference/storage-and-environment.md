@@ -292,6 +292,10 @@ See [`maruvan trash list`](cli.md#maruvan-trash-list). Nothing leaves the trash 
 While `maruvan import` runs, the package it copies and checks is in a folder `.import-…` of
 the storage root. One that stays after the computer was turned off can be deleted.
 
+Files that are [dropped on a page](../guides/interface.md#import-files) of `maruvan serve` are copied into a folder
+`.upload-…` of the storage root (since 0.7). A web archive then waits in `.dropped/` in the folder of its project until a
+capture is finished. Only Maruvan writes there, and it deletes what is there: keep your own files elsewhere.
+
 `exports/` holds the exports made by the `export_capture` tool of the
 [MCP server](mcp.md); `maruvan export` writes where `-o` says, or in the current folder.
 
