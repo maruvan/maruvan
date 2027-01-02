@@ -23,6 +23,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_strategies.web_site_browser as module
 from app_site import PNG, SHELL, AppSite
+from bandwidth_fixture import Counted
 from browser_fixture import browser_available, open_browser
 from crawl_site import CrawlSite
 from maruvan_core.credentials import CredentialStore
@@ -600,6 +601,22 @@ def test_a_site_that_does_not_answer_is_unavailable(tmp_path: Path) -> None:
     with AppSite().serve() as origin:
         pass
     result = run(project(tmp_path, f"{origin}/"), tmp_path)
+    assert result.exit_code == ExitCode.UNAVAILABLE
+    assert "connection refused" in (result.message or "")
+
+
+@needs_browser
+def test_fr_net_07_a_site_that_does_not_answer_behind_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The browser knows only that its proxy did not get there."""
+    Counted(monkeypatch, tmp_path)
+    monkeypatch.setattr(browsers, "system_proxy", lambda: None)
+    with AppSite().serve() as origin:
+        pass
+    # robots.txt is asked for without the browser
+    path = project(tmp_path, f"{origin}/", network="  robots_policy: ignore\n")
+    result = run(path, tmp_path)
     assert result.exit_code == ExitCode.UNAVAILABLE
     assert "connection refused" in (result.message or "")
 

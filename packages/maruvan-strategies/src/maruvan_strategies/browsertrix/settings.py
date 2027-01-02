@@ -45,6 +45,9 @@ COLLECTION = "site"
 WORK = "/crawls"
 """Where the container sees the working folder."""
 SETTINGS = "settings.yaml"
+GATE = "maruvan-gate"
+"""The name in the container of the computer as the way to the network under a bandwidth limit.
+It is none of the names that :func:`resolver_rules` leads nowhere."""
 LOCAL_NAMES = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 PROXY_SCHEMES = ("http", "https", "socks5")
 COMMON = (
@@ -307,12 +310,14 @@ def arguments(
     settings_file: str,
     *,
     public: bool,
+    gate: str | None = None,
 ) -> tuple[list[str], dict[str, str], list[str]]:
     """The arguments of the crawler, the names that its container gets, and the secrets in the
     arguments. They go before the same settings of a saved state.
 
     The pages of a ``public`` site do not reach the computer by the names that the engine gives
-    it: what the crawler fetches without the browser knows no :func:`resolver_rules`."""
+    it: what the crawler fetches without the browser knows no :func:`resolver_rules`. ``gate``
+    is the proxy at :data:`GATE` that counts what the crawler loads (FR-NET-07)."""
     network = ctx.network or {}
     args = [
         "crawl",
@@ -334,7 +339,9 @@ def arguments(
         for name, address in host_overrides(network).items()
     }
     secrets: list[str] = []
-    proxy = proxy_of(network)
+    proxy = gate or proxy_of(network)
+    if gate is not None:
+        hosts[GATE] = "host-gateway"
     if public:
         own = urlsplit(proxy).hostname if proxy else None
         hosts = {**{name: NOWHERE for name in HOST_NAMES if name != own}, **hosts}

@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import quote, unquote_to_bytes, urlsplit
 
+from maruvan_core import bandwidth
+
 ANONYMOUS_USER = "anonymous"
 ANONYMOUS_PASSWORD = "anonymous@"
 """RFC 1635 asks for an e-mail address; Maruvan sends no personal data instead."""
@@ -129,8 +131,10 @@ class RecordingFtp(ftplib.FTP):
         """Run a transfer command and pass the data to ``sink``; returns the final reply."""
         self.voidcmd("TYPE I" if binary else "TYPE A")
         with self.transfercmd(command, rest) as conn:
-            while data := conn.recv(BLOCK_SIZE):
+            limit = bandwidth.shared()  # FR-NET-07
+            while data := conn.recv(limit.read_size(BLOCK_SIZE)):
                 sink(data)
+                limit.take_blocking(len(data))
         return self.voidresp()
 
     def shutdown(self) -> None:

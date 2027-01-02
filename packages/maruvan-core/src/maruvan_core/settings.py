@@ -3,7 +3,8 @@
 ``$XDG_CONFIG_HOME`` moves it, on Windows it is ``%APPDATA%\\maruvan\\config.yaml``, and
 ``MARUVAN_CONFIG`` names another file. ``storage`` is the root folder of the storage
 (FR-STO-14), ``language`` (``ru`` or ``en``) and ``theme`` (``system``, ``light`` or ``dark``)
-are what the user chose in the interface (FR-UI-06, FR-UI-07). A file that cannot be read, or
+are what the user chose in the interface (FR-UI-06, FR-UI-07), and ``bandwidth`` is how fast all
+captures may download together (FR-NET-07, :mod:`.bandwidth`). A file that cannot be read, or
 that has an unknown setting, stops the command: a typo must not send captures to another
 folder.
 """
@@ -31,7 +32,7 @@ INTERFACE: dict[str, tuple[str, ...]] = {
     "theme": ("system", "light", "dark"),
 }
 """The settings of the interface and their values."""
-KNOWN = ("storage", *INTERFACE)
+KNOWN = ("storage", "bandwidth", *INTERFACE)
 
 
 def settings_path() -> Path:

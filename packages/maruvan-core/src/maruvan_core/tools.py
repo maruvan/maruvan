@@ -796,11 +796,20 @@ class Tool:
         guard = getattr(ctx, "disk_guard", None)
         if guard is not None:
             await guard.wait(now=True)  # FR-JOB-09: a tool does not start on a full disk
-        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log, output)
-        try:
-            returncode = await run.wait_async()
-        finally:
-            run.close()
+        from .gate import Gate  # it needs the network settings, and they need this module
+
+        environment = tool_environment(ctx.network, env)
+        async with Gate(ctx.network) as gate:
+            if gate.limited:  # FR-NET-07: what the tool loads is counted
+                await gate.lead(environment)
+                secrets = [*secrets, gate.password]
+            run = self._prepare(
+                *(args, ctx, cwd, environment, secrets, on_line, watch, timeout, log, output)
+            )
+            try:
+                returncode = await run.wait_async()
+            finally:
+                run.close()
         return run.result(returncode)
 
     async def run_container(
@@ -836,8 +845,16 @@ class Tool:
         if self.engine.software() not in ctx.software:
             ctx.software.append(self.engine.software())
         run = self._prepare(
-            *(container.command(args), ctx, next(iter(folders)), None, secrets, on_line),
-            *(None, None, log, None),
+            container.command(args),
+            ctx,
+            next(iter(folders)),
+            tool_environment(ctx.network),
+            secrets,
+            on_line,
+            None,
+            None,
+            log,
+            None,
             container=container,
         )
         try:
@@ -862,8 +879,12 @@ class Tool:
         log: str | None = None,
         output: Path | None = None,
     ) -> ToolResult:
-        """:meth:`run` for synchronous strategy code; Ctrl+C stops the tool."""
-        run = self._prepare(args, ctx, cwd, env, secrets, on_line, watch, timeout, log, output)
+        """:meth:`run` for synchronous strategy code; Ctrl+C stops the tool. For a tool that does
+        not use the network: the bandwidth limit does not reach it."""
+        environment = tool_environment(ctx.network, env)
+        run = self._prepare(
+            *(args, ctx, cwd, environment, secrets, on_line, watch, timeout, log, output)
+        )
         try:
             returncode = run.wait_sync()
         finally:
@@ -875,7 +896,7 @@ class Tool:
         args: Sequence[str | os.PathLike[str]],
         ctx: JobContext,
         cwd: Path | None,
-        env: Mapping[str, str] | None,
+        env: dict[str, str],
         secrets: Sequence[str],
         on_line: LineHandler | None,
         watch: Path | None,
@@ -905,7 +926,7 @@ class Tool:
             tool=self,
             command=command,
             cwd=directory,
-            env=tool_environment(ctx.network, env),
+            env=env,
             events=ctx.events,
             log_path=log_path,
             log_rel=f"data/{Path(log_rel).as_posix()}" if log_rel else "",

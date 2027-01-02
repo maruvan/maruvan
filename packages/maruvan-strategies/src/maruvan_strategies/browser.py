@@ -12,6 +12,7 @@ import base64
 import importlib.util
 import tempfile
 import time
+import urllib.request
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -347,6 +348,17 @@ def proxy_settings(value: str | None) -> ProxySettings | None:
         settings["username"] = unquote(parts.username)
         settings["password"] = unquote(parts.password or "")
     return settings
+
+
+def system_proxy() -> str | None:
+    """The proxy that a browser takes from the settings of the system. It reads the variables of
+    the environment on Linux only."""
+    own = ("getproxies_macosx_sysconf", "getproxies_registry", "getproxies")
+    read = next(getattr(urllib.request, name) for name in own if hasattr(urllib.request, name))
+    found: dict[str, str] = read()
+    if found.get("socks"):
+        found["all"] = f"socks5://{found['socks'].rpartition('://')[2]}"
+    return found.get("https") or found.get("all")
 
 
 def viewport_options(playwright: Playwright, viewport: str) -> dict[str, Any]:

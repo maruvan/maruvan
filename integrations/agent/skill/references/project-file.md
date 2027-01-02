@@ -56,6 +56,9 @@ Leave `network` out unless the user needs something specific; defaults are in `d
   captures of the computer, so parallel runs of one site do not speed it up. Lower them for
   a fragile server. Raise them only when the user explicitly asks for a faster crawl of a
   site they run, never to get past rate limits or a block.
+- The internet connection of the user is no setting of a project. When captures take too much of it, the
+  user puts `bandwidth: 2MB` (a second, for all captures together) into the settings file
+  `~/.config/maruvan/config.yaml`; `MARUVAN_BANDWIDTH=2MB` before a command is for one run.
 - `limits` (`max_items`, `max_bytes`, `max_duration`): size limits for any strategy; they
   become its own options, and an explicit stricter option in `strategy.options` wins. A run
   stopped by one exits with code 3, and its JSON result names the limit: tell the user which

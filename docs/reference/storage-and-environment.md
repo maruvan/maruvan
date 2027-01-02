@@ -36,6 +36,7 @@ project folder and the capture folder when it starts.
 
 ```yaml
 storage: /Volumes/Archive/maruvan
+bandwidth: 5MB
 language: en
 theme: dark
 ```
@@ -43,12 +44,14 @@ theme: dark
 | Setting | Meaning |
 |---|---|
 | `storage` | The root of the storage; the path is absolute or starts with `~` |
+| `bandwidth` | How much all captures of this computer may download in a second together, such as `5MB` or `20Mbit`; `0` or nothing is no limit ([guide](../guides/large-captures.md#leave-some-of-the-line-free)). Since 0.7 |
 | `language` | Language of [the interface](../guides/interface.md): `en` or `ru`, and `hy`, `fr` or `de` (since 0.4); without it, that of the computer. Since 0.3 |
 | `theme` | Theme of the interface: `system` (the default), `light` or `dark`. Since 0.3 |
 
 The interface writes `language` and `theme` itself when you choose them there. A file with an
-unknown setting, a relative path or broken YAML stops the command with exit code 2, so a typo
-never sends captures to another folder. The file holds no secrets.
+unknown setting, a relative path, a wrong value of `bandwidth` or broken YAML stops the command with exit code 2, so a typo
+never sends captures to another folder. The file holds no secrets. A command with `--storage` needs only `bandwidth` of it: when
+the file cannot be read, the command runs, and a warning says that no limit holds.
 
 The folder `templates` beside the settings file has your own [templates of projects](project-file.md#templates)
 (since 0.5).
@@ -173,7 +176,8 @@ another capture has taken, so the rate of `network.per_host_rps` holds however m
 captures run at the same time. The file is small and can be deleted while nothing runs.
 `MARUVAN_PACING_FILE` names another file, for example one on a disk shared by the
 machines that capture the same sites. When the file cannot be used, Maruvan warns and
-each process paces its requests by itself.
+each process paces its requests by itself. The [bandwidth limit](../guides/large-captures.md#leave-some-of-the-line-free)
+is shared through the same file (since 0.7).
 
 `maruvan.db` is the catalog of the storage (since 0.2,
 [ADR-0032](../adr/0032-catalog-and-jobs.md), in Russian): a SQLite database in WAL mode,
@@ -377,6 +381,7 @@ its job, see [`maruvan jobs show`](cli.md#maruvan-jobs-show).
 | `MARUVAN_PACKAGE_INDEX` | Where `maruvan tools install` and `update` ask for the newest version of yt-dlp, `https://pypi.org/pypi` by default (since 0.7) |
 | `MARUVAN_CONTAINER_ENGINE` | What runs tools in a container: `docker`, `podman` or a path. By default Docker if it runs, else Podman (since 0.7) |
 | `MARUVAN_PACING_FILE` | The file of the turns of hosts shared by Maruvan processes (FR-NET-15); by default `pacing.sqlite` in the cache folder. Empty: each process paces itself |
+| `MARUVAN_BANDWIDTH` | The bandwidth limit of all captures together, such as `5MB` a second; `0` is no limit (FR-NET-07, since 0.7). Wins over `bandwidth` of the [settings file](#the-settings-file) |
 | `MARUVAN_MIN_FREE_SPACE` | The free space a capture keeps on the disk of its package, such as `2GB`; below it the capture pauses (FR-JOB-09). By default the larger of 5 GB and 5% of the disk; `0` turns the check off |
 | `MARUVAN_SHARE_FILES` | How captures [share the files](#files-that-captures-share) that they both have (FR-STO-07): `auto` (default) makes a clone, or a hard link where there are no clones; `clone` never makes a hard link; `link` makes only hard links; `off` makes copies |
 | `MARUVAN_CRED_<NAME>` | The secret of a credential, instead of the one in the keyring of the system: the passphrase of the encrypted key of `client_cert:<name>`, `LOGIN:PASSWORD` of `app_password:<name>`, or the key of `api_key:<name>`. The name is upper-cased, and characters other than `A–Z` and `0–9` become `_`: `client_cert:portal-2` reads `MARUVAN_CRED_PORTAL_2` |

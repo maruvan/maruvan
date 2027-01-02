@@ -28,7 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import maruvan_schemas
 
-from . import USER_AGENT, __version__
+from . import USER_AGENT, __version__, bandwidth
 from .catalog import (
     Catalog,
     JobRecorder,
@@ -669,6 +669,9 @@ async def _run(
     overrides = host_overrides(network)
     local = local_address(network)
     request.events.project = project.data["name"]
+    limit = bandwidth.shared().check()  # a value that is no speed stops the run here
+    if limit is None and (unreadable := bandwidth.shared().unreadable):
+        request.events.warning(f"no {bandwidth.SETTING} limit holds: {unreadable}")
 
     def session() -> HttpSession:
         return HttpSession(
@@ -729,7 +732,7 @@ async def _run(
                 "project": project.data["name"],
                 "strategy": strategy_id,
                 **mode,
-                **_with_limits(_with_time_estimate(plan, network), options),
+                **_with_limits(_with_time_estimate(plan, network, limit), options),
             },
         )
 
@@ -811,6 +814,13 @@ async def _run(
                 "log",
                 level="info",
                 message=f"{login.ref}: requests to {', '.join(login.hosts)} carry its cookies",
+            )
+        if limit is not None:
+            request.events.emit(
+                "log",
+                level="info",
+                message=f"all captures of this computer download at most {bandwidth.speed(limit)} "
+                f"together: {bandwidth.SETTING} in the settings file, or {bandwidth.BANDWIDTH_ENV}",
             )
         async with session() as http:
             http.temp_dir = package.tmp
@@ -1677,11 +1687,14 @@ def _with_limits(plan: dict[str, Any], options: BaseModel) -> dict[str, Any]:
     return {**plan, "limits": limits}
 
 
-def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dict[str, Any]:
+def _with_time_estimate(
+    plan: dict[str, Any], network: Mapping[str, Any], limit: int | None = None
+) -> dict[str, Any]:
     """Add ``estimate.seconds`` when the strategy gave none (FR-CLI-04).
 
-    It is a lower bound: the requests at ``per_host_rps``, without transfer time; ``None``
-    when the plan does not count requests, pages or files.
+    It is a lower bound: the requests at ``per_host_rps``, or the bytes at the ``limit`` of the
+    user (FR-NET-07) when they take longer. ``None`` when the plan counts neither requests,
+    pages nor files, and has no size under a limit.
     """
     estimate = plan.get("estimate")
     if not isinstance(estimate, dict) or "seconds" in estimate:
@@ -1696,6 +1709,9 @@ def _with_time_estimate(plan: dict[str, Any], network: Mapping[str, Any]) -> dic
     )
     rps = per_host_rps(network)
     seconds = None if count is None else math.ceil(count / rps)
+    size = estimate.get("bytes")
+    if limit is not None and isinstance(size, int) and not isinstance(size, bool):
+        seconds = max(seconds or 0, math.ceil(size / limit))
     return {**plan, "estimate": {**estimate, "seconds": seconds}}
 
 

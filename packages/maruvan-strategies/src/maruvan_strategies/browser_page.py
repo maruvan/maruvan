@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import re
 import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from maruvan_core.context import JobContext
 from maruvan_core.credentials import BrowserProfile
 from maruvan_core.errors import UsageError
 from maruvan_core.events import Emitter, utc_now
+from maruvan_core.gate import Gate
 from maruvan_core.warc import COOKIE_HEADERS, mask_url
 
 from . import browser as browsers
@@ -35,6 +37,7 @@ log = logging.getLogger(__name__)
 MAX_BROWSER_BODY = 50_000_000
 """Larger bodies are not taken from the browser's memory but fetched over HTTP to disk."""
 MAX_EXPAND_ROUNDS = 20
+SOCKS_ERROR = re.compile(r"ERR_SOCKS_CONNECTION_[A-Z_]+")
 SETTLE_TIMEOUT = 5.0
 QUIET_PERIOD = 0.5
 """A quiet network: no request in flight for this long, as Playwright's networkidle."""
@@ -95,9 +98,9 @@ class Keeper(Protocol):
 class Traffic:
     """The requests of a page, or of all pages of a window, and their answers."""
 
-    def __init__(self, keeper: Keeper, *, proxied: bool) -> None:
+    def __init__(self, keeper: Keeper, session: Session) -> None:
         self.keeper = keeper
-        self.proxied = proxied
+        self.session = session
         self.pending: dict[asyncio.Task[None], Response] = {}
         """Answers being read."""
         self.inflight: set[Request] = set()
@@ -129,7 +132,8 @@ class Traffic:
             return  # its answer is being read, and its keeper hears what became of it
         self.unanswered.discard(request)
         if request.url.startswith(("http://", "https://")):
-            self.keeper.skip(request.url, f"failed:{request.failure or 'unknown'}")
+            reason = self.session.explain(request.url, request.failure or "unknown")
+            self.keeper.skip(request.url, f"failed:{reason}")
 
     def _on_response(self, response: Response) -> None:
         self.unanswered.discard(response.request)
@@ -183,7 +187,6 @@ class Traffic:
         request_headers = clean(await request.headers_array())
         if header(request_headers, "host") is None:
             request_headers.insert(0, ("Host", urlsplit(url).netloc))
-        address = None if self.proxied else await response.server_addr()
         return Answer(
             number,
             date,
@@ -195,7 +198,7 @@ class Traffic:
             response.status_text or phrase(status),
             stored_headers(headers, len(body)),
             body,
-            address["ipAddress"] if address else None,
+            await self.session.address_of(response),
             main,
             frame,
             request.resource_type,
@@ -369,6 +372,9 @@ class Session:
         self.ctx = ctx
         self.network: dict[str, Any] = dict(ctx.network or {})
         self.proxy: str | None = self.network.get("proxy") or None
+        self.gate = Gate(self.network, open_socks=True)
+        """The way to the network under the bandwidth limit (FR-NET-07). It is open while the
+        browser runs."""
         self.viewport = viewport
         self.headful = headful
         self.profile: BrowserProfile | None = None
@@ -389,7 +395,7 @@ class Session:
             playwright,
             self.choice,
             headless=not self.headful,
-            proxy=browsers.proxy_settings(self.proxy),
+            proxy=browsers.proxy_settings(await self._way()),
             args=browsers.host_resolver_args(self.network.get("host_overrides")),
         )
         try:
@@ -412,6 +418,31 @@ class Session:
             "accept_downloads": False,
         }
         return browser
+
+    async def _way(self) -> str | None:
+        """The proxy of the browser: that of the project, or the gate that leads there."""
+        if not self.gate.limited:
+            return self.proxy
+        return await self.gate.way(self._behind(), scheme="socks5")
+
+    def _behind(self) -> str | None:
+        """The proxy behind the gate. A browser that has none uses that of the system."""
+        if self.proxy or self.network.get("host_overrides"):
+            return self.proxy
+        return browsers.system_proxy()
+
+    async def address_of(self, response: Response) -> str | None:
+        """The address of the server that answered; behind a proxy it is not known."""
+        if self.gate.limited:
+            return self.gate.address_of(response.url) if self._behind() is None else None
+        found = await response.server_addr() if self.proxy is None else None
+        return found["ipAddress"] if found else None
+
+    def explain(self, url: str, text: str) -> str:
+        """An error of the browser with its true reason: behind the gate the browser knows only
+        that the gate did not reach the host."""
+        reason = self.gate.failure_of(url)
+        return SOCKS_ERROR.sub(f"ERR_{reason}", text) if reason else text
 
     def warc_info(self, robots_policy: str) -> dict[str, str]:
         return {
@@ -473,7 +504,7 @@ class Session:
                 profile,
                 self.channel,
                 headless=not self.headful,
-                proxy=browsers.proxy_settings(self.proxy),
+                proxy=browsers.proxy_settings(await self._way()),
                 args=browsers.host_resolver_args(self.network.get("host_overrides")),
                 **self._options,
             )

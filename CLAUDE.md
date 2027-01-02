@@ -32,7 +32,7 @@ the limit of a rule (40,000 characters), and that every pattern matches a file.
   (citation lines of captures, FR-CLI-10).
   - `runs.md` — `runner.py`: the flow of `maruvan run`, resume, limits, disk space.
   - `packages.md` — the capture package: names, WACZ layout, read-only files, import.
-  - `network.md` — requests: the rate per host, refusals, failures of the network.
+  - `network.md` — requests: the rate per host, the bandwidth limit, refusals, failures of the network.
   - `credentials.md` — browser profiles, certificates, passwords, API keys, cookies of a login.
   - `detection.md` — detectors, drafts of projects, the recommendation of a strategy.
   - `plugins-and-tools.md` — the registry of plugins, external tools and their installation.

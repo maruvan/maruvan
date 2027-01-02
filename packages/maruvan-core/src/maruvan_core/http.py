@@ -35,6 +35,7 @@ import httpcore
 import httpx
 
 from .addresses import is_internal
+from .bandwidth import Bandwidth, shared
 from .cookies import LoginCookieJar, StoredCookie
 from .credentials import ClientCertificate, CookieLogin
 from .diskspace import DiskGuard
@@ -216,6 +217,9 @@ class HttpSession:
         self.host_overrides = {ascii_host(k): v for k, v in (host_overrides or {}).items()}
         self.local_address = local_address
         """Local address to connect from; ``0.0.0.0`` or ``::`` picks IPv4 or IPv6 (FR-NET-13)."""
+        self.bandwidth = shared()
+        """The limit of the user, for all of Maruvan together (FR-NET-07)."""
+        self.bandwidth.check()
         # a CA bundle path becomes a TLS context: httpx no longer takes a path in verify
         tls: bool | ssl.SSLContext = _tls_context(verify) if isinstance(verify, str) else verify
         if self.host_overrides and transport is None:
@@ -252,6 +256,8 @@ class HttpSession:
         )
         if transport is None and not self.proxy and not local_address:
             _try_ipv4_too(self._client._transport)
+        for used in (self._client._transport, *self._client._mounts.values()):
+            _hold_back(used, self.bandwidth)
 
     def _certificate_mounts(
         self, verify: bool | str, local_address: str | None
@@ -505,7 +511,8 @@ class HttpSession:
             captured.rejected = check(captured) if check is not None else None
             limit = stream_limit if stream_limit is not None and captured.is_stream else None
             limit = limit if limit is not None else self.response_timeout
-            deadline = time.monotonic() + limit if limit is not None else None
+            held = _held_back(response)
+            deadline = time.monotonic() + limit - held if limit is not None else None
             # no buffer: every failure of the disk shows at the chunk, not when it is closed
             with open(fd, "wb", buffering=0) as out:
                 if captured.rejected is None:
@@ -518,7 +525,9 @@ class HttpSession:
                         sha1.update(chunk)
                         with self.writes.to(captured.body_path):
                             write_all(out, chunk)
-                        if captured.truncated is None and deadline and time.monotonic() > deadline:
+                        # the server did not make us wait for our own limit (FR-NET-07)
+                        now = time.monotonic() - _held_back(response)
+                        if captured.truncated is None and deadline and now > deadline:
                             captured.truncated = "time"
                         if captured.truncated:
                             break
@@ -1338,6 +1347,92 @@ def _try_ipv4_too(transport: httpx.AsyncBaseTransport) -> None:
     if isinstance(transport, httpx.AsyncHTTPTransport):
         pool = transport._pool  # httpx has no option for the network backend of its pool
         pool._network_backend = _EitherFamily(pool._network_backend)
+
+
+HELD_BACK = "maruvan_held_back"
+"""What a connection tells besides the addresses: the seconds it waited for the limit."""
+
+
+class _HeldBack(httpcore.AsyncNetworkBackend):
+    """Connections that receive no faster than the user allows (FR-NET-07).
+
+    The wait comes after a read and outside its timeout: the other side is not slow."""
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend, bandwidth: Bandwidth) -> None:
+        self._inner = inner
+        self._bandwidth = bandwidth
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Any = None,
+    ) -> httpcore.AsyncNetworkStream:
+        stream = await self._inner.connect_tcp(
+            host,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+        return _HeldBackStream(stream, self._bandwidth)
+
+    async def connect_unix_socket(
+        self, path: str, timeout: float | None = None, socket_options: Any = None
+    ) -> httpcore.AsyncNetworkStream:
+        return await self._inner.connect_unix_socket(
+            path, timeout=timeout, socket_options=socket_options
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+class _HeldBackStream(httpcore.AsyncNetworkStream):
+    def __init__(self, inner: httpcore.AsyncNetworkStream, bandwidth: Bandwidth) -> None:
+        self._inner = inner
+        self._bandwidth = bandwidth
+        self._held = 0.0
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        data = await self._inner.read(self._bandwidth.read_size(max_bytes), timeout)
+        self._held += await self._bandwidth.take(len(data))
+        return data
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        await self._inner.write(buffer, timeout)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._held if info == HELD_BACK else self._inner.get_extra_info(info)
+
+    async def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        stream = await self._inner.start_tls(ssl_context, server_hostname, timeout)
+        return _HeldBackStream(stream, self._bandwidth)
+
+
+def _hold_back(transport: httpx.AsyncBaseTransport | None, bandwidth: Bandwidth) -> None:
+    """Let a transport, with a proxy or without, use :class:`_HeldBack`: as the last change of
+    its network backend, for it has to see what every other one connects."""
+    if isinstance(transport, httpx.AsyncHTTPTransport):
+        pool = transport._pool  # httpx has no option for the network backend of its pool
+        pool._network_backend = _HeldBack(pool._network_backend, bandwidth)
+
+
+def _held_back(response: httpx.Response) -> float:
+    """The seconds that the connection of an answer has waited for the limit."""
+    stream = response.extensions.get("network_stream")
+    held = stream.get_extra_info(HELD_BACK) if stream is not None else None
+    return held if isinstance(held, float) else 0.0
 
 
 def _tls_context(verify: bool | str) -> ssl.SSLContext:

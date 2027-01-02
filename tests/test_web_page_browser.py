@@ -22,6 +22,7 @@ from warcio.archiveiterator import ArchiveIterator
 
 import maruvan_schemas
 from app_site import AppSite
+from bandwidth_fixture import Counted
 from browser_fixture import browser_available
 from http_server import serve
 from maruvan_core.exitcodes import ExitCode
@@ -31,6 +32,7 @@ from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
 from maruvan_core.viewer import page_thumbnails
 from maruvan_core.wacz import search_pages
+from maruvan_strategies import browser as browsers
 from maruvan_strategies.web_page_browser import PAGES, WebPageBrowser, WebPageBrowserOptions
 from maruvan_strategies.web_site_http import WebSiteHttp
 from pages_fixture import Website
@@ -358,6 +360,34 @@ def test_a_file_that_the_network_cut_is_not_saved_as_whole(tmp_path: Path) -> No
     assert result.manifest is not None and result.manifest["stats"]["errors"] == 2
     # what came at the second try is not named as lost
     assert {"reason": "failed", "count": 2} in result.manifest["coverage"]["skipped"]
+
+
+def test_fr_net_07_the_browser_keeps_the_limit(
+    tmp_path: Path, refused_port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It goes through the gate, and the capture is as it was without one."""
+    counted = Counted(monkeypatch, tmp_path)
+    monkeypatch.setattr(browsers, "system_proxy", lambda: None)
+    site = AppSite()
+    script = "/" * 300_000
+    dead = f"http://127.0.0.1:{refused_port}/gone.js"
+    site.put("/", f"<title>A page</title><script src=/big.js></script><script src={dead}></script>")
+    site.put("/big.js", script, "text/javascript")
+    with site.serve() as origin:
+        result = run(project(tmp_path, f"{origin}/", "    autoscroll: false\n"), tmp_path)
+    assert result.exit_code == 0 and result.capture_dir is not None, result.message
+    assert counted.bytes >= 0.8 * len(script)
+    saved = {}
+    for warc in (result.capture_dir / "data/web/archive").glob("*.warc.gz"):
+        with warc.open("rb") as fh:
+            for record in ArchiveIterator(fh):
+                if record.rec_type == "response":
+                    url = record.rec_headers.get_header("WARC-Target-URI")
+                    address = record.rec_headers.get_header("WARC-IP-Address")
+                    saved[url] = (address, record.content_stream().read())
+    assert saved[f"{origin}/big.js"] == ("127.0.0.1", script.encode())
+    skipped = next(result.capture_dir.rglob("skipped.tsv")).read_text(encoding="utf-8")
+    assert f"{dead}" in skipped and "failed:net::ERR_CONNECTION_REFUSED" in skipped
 
 
 def test_a_page_that_the_network_cut_is_no_capture_of_it(tmp_path: Path) -> None:

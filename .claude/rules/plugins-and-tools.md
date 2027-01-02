@@ -43,6 +43,9 @@ question to the user: an install without an answer takes the newest installed or
 fails. `MARUVAN_PACKAGE_INDEX` names another index; `conftest.py` sets it to a closed port, so no test asks PyPI. `extras`
 are installed with the distribution.
 
+While the user has a bandwidth limit, `Tool.run` gives the program the gate of `network.md` in the proxy variables. A tool that reads none of
+them needs the gate in its arguments. `run_sync` does not: it is for tools without a network.
+
 `Tool.run(output=PATH)` writes the standard output to a file, past the log and the masks, for a tool that answers there with a
 secret or with more than a line can hold. With `cwd` it works without a package, in a dry run, and has no log then.
 

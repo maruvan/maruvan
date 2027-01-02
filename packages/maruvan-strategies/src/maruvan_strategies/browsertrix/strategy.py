@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import Counter
 from copy import copy
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ByteSize, ConfigDict, Field, field_validator
 
+from maruvan_core.containers import HOST_NAMES
 from maruvan_core.context import JobContext
 from maruvan_core.errors import (
     Blocked,
@@ -28,6 +30,7 @@ from maruvan_core.errors import (
     Unreachable,
     UsageError,
 )
+from maruvan_core.gate import Gate
 from maruvan_core.normalize import CaptureReader
 from maruvan_core.plugin_api import (
     NEEDS_INSTALL,
@@ -61,6 +64,7 @@ from .expressions import javascript
 from .result import LISTS, RAW, SKIPPED, SOURCE, CrawlState, Site, take_warcs
 from .settings import (
     COLLECTION,
+    GATE,
     SETTINGS,
     WORK,
     Pace,
@@ -474,23 +478,28 @@ class Run:
             )
         file = state if state is not None else self.work / SETTINGS
         pace = Pace.of(self.ctx.network or {}, self.opts.concurrency, plan["crawl_delay"])
-        args, hosts, secrets = arguments(
-            self.ctx,
-            self.opts,
-            pace,
-            f"{WORK}/{file.relative_to(self.work).as_posix()}",
-            public=not plan["inside"],
-        )
+        public = not plan["inside"]
         listener = Listener(self.ctx)
-        result = await self.tool.run_container(
-            args,
-            self.ctx,
-            name=container_name(self.ctx.capture_id),
-            folders={self.work: WORK},
-            hosts=hosts,
-            secrets=secrets,
-            on_line=listener,
-        )
+        # the computer of the user is no site: the gate does not lead a page there either
+        names = {name: "127.0.0.1" for name in HOST_NAMES}
+        async with Gate(self.ctx.network, public=public, names=names) as gate:
+            args, hosts, secrets = arguments(
+                self.ctx,
+                self.opts,
+                pace,
+                f"{WORK}/{file.relative_to(self.work).as_posix()}",
+                public=public,
+                gate=await self._counted(gate),
+            )
+            result = await self.tool.run_container(
+                args,
+                self.ctx,
+                name=container_name(self.ctx.capture_id),
+                folders={self.work: WORK},
+                hosts=hosts,
+                secrets=secrets,
+                on_line=listener,
+            )
         error = self._error(result, listener)
         if error is not None:
             error.nothing_saved = not self.site.has_pages()
@@ -502,6 +511,21 @@ class Run:
             return LIMITS[result.returncode]
         left = any(reason == "max_pages" for _, reason in self.site.skipped())
         return "max_pages" if listener.limit_hit or left else None
+
+    async def _counted(self, gate: Gate) -> str | None:
+        """The proxy of the crawler under the bandwidth limit of the user (FR-NET-07)."""
+        if not gate.limited:
+            return None
+        if sys.platform.startswith("linux"):
+            # a container there reaches the address of its bridge, where the gate does not
+            # listen, and a firewall may close it
+            self.ctx.events.warning(
+                "the bandwidth limit does not hold for Browsertrix Crawler on Linux: the crawl "
+                "downloads as fast as it can. Another strategy, such as web.site.browser, keeps it"
+            )
+            return None
+        proxy = (self.ctx.network or {}).get("proxy") or None
+        return await gate.way(proxy, scheme="socks5", host=GATE)
 
     def _error(self, result: ToolResult, said: Listener) -> MaruvanError | None:
         """Why the crawl did not come to an end; ``None`` when it did, or when it came to a
