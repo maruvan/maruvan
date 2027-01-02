@@ -21,6 +21,9 @@ paths:
 Browser strategies need the optional `browser` extra (Playwright); `browser.py` launches an
 installed Chrome or Edge and never downloads a browser by itself.
 
+Obscura and Lightpanda were tried in place of Chrome, over CDP, and lose pages and images: see
+`docs/research/light-browsers.md` before trying a light browser again.
+
 ## Recording a page
 
 Browser recording (`web_page_browser.py`, ADR-0017): Playwright `response` events are written to

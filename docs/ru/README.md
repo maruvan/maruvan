@@ -107,6 +107,7 @@ Maruvan сохраняет сайты, Telegram-каналы, вики, файл
 | [Архитектурные решения](../adr/README.md) | ADR: лицензия, обход, `robots.txt`, формат проекта, учётные данные, агенты и другое |
 | [Инструменты Ruarxive](../tools/README.md) | Общий контракт и спецификации ljarc, oaiarc, waybackarc, iiifarc |
 | [Исследования](../research/wpull-grab-site.md) | Возможности обхода в wpull и grab-site |
+| [Исследования: лёгкие браузеры](../research/light-browsers.md) | Obscura и Lightpanda вместо Chrome: две пробы |
 
 ## Устройство этой папки
 

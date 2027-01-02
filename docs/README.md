@@ -104,6 +104,7 @@ not only what is built today.
 | [Architecture decisions](adr/README.md) | ADRs: license, crawling, `robots.txt`, project format, credentials, agents and more |
 | [Ruarxive tools](tools/README.md) | Common contract and specifications of ljarc, oaiarc, waybackarc, iiifarc |
 | [Research](research/wpull-grab-site.md) | Crawl features of wpull and grab-site |
+| [Research: light browsers](research/light-browsers.md) | Obscura and Lightpanda instead of Chrome: two trials |
 
 ## Layout of this folder
 
