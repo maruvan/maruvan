@@ -188,6 +188,7 @@ from .models import (
     StorageUsage,
     Strategies,
     Templates,
+    Timeline,
     UnfinishedCapture,
     UsageRequest,
     View,
@@ -635,6 +636,11 @@ class Api:
         """When an object of a project came, changed and went, and its versions (FR-VER-06)."""
         return self.histories.history(self._project(project_id)[1], query)
 
+    def timeline(self, project_id: str) -> Timeline:
+        """How many objects a project had at each of its captures, and how many changed
+        (FR-DIFF-04)."""
+        return self.histories.timeline(self._project(project_id)[1])
+
     def state(self, capture_id: str, query: StateQuery) -> CaptureState:
         """What a project had at the time of a capture, and what it did not have any more
         (FR-VER-06)."""
@@ -642,7 +648,8 @@ class Api:
 
     def diff(self, capture_id: str, other_id: str, query: DiffQuery) -> CaptureDiff:
         """What is new, changed, gone, back or missing between two captures of a project
-        (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``."""
+        (FR-DIFF-01…03), in any order: the one that was made first is ``earlier``. Of pages that
+        a browser recorded, both screenshots (FR-DIFF-05)."""
         return self.differences.page(capture_id, other_id, query)
 
     def diff_text(self, capture_id: str, other_id: str, query: DiffTextQuery) -> DiffText:

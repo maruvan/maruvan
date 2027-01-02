@@ -1,4 +1,4 @@
-"""Two captures of a project side by side in the interface (FR-DIFF-01…03, AC-27).
+"""Two captures of a project side by side in the interface (FR-DIFF-01…03, FR-DIFF-05, AC-27).
 
 What differs is the document of ``maruvan captures diff`` (:mod:`maruvan_core.compare`), so the
 page and the command have the same lists. Here it becomes what a page may get: no paths, only
@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from maruvan_core.compare import CaptureDamaged, CapturesChanged, compare_captures
 from maruvan_core.opened import date_text, web_address
@@ -19,6 +20,7 @@ from maruvan_core.storage import Storage
 
 from .failures import ApiError, NotFound
 from .models import CaptureDiff, DiffQuery, DiffText, DiffTextQuery
+from .opened import FilesServer
 
 LISTED_CHARS = 800
 """As much of the changed places of a text goes with the list."""
@@ -27,9 +29,10 @@ TEXT_CHARS = 200_000
 
 
 class Differences:
-    def __init__(self, storage: Storage, locate: Callable[[str], Path]) -> None:
+    def __init__(self, storage: Storage, locate: Callable[[str], Path], files: FilesServer) -> None:
         self.storage = storage
         self.locate = locate
+        self.files = files
 
     def page(self, capture_id: str, other_id: str, query: DiffQuery) -> CaptureDiff:
         found = self._compare(
@@ -48,8 +51,22 @@ class Differences:
                 "later": found["to"],
                 "items": [_item(item) for item in found["items"]],
                 "damaged": len(found["errors"]),
+                "screenshots": [self._pictures(found, one) for one in found["screenshots"]],
             }
         )
+
+    def _pictures(self, found: dict[str, Any], one: dict[str, Any]) -> dict[str, Any]:
+        """The screenshots as files of the two packages (:mod:`.packages`)."""
+        self.files.start()
+        sides = {}
+        for name, capture in (("before", found["from"]), ("after", found["to"])):
+            if (shot := one[name]) is not None:
+                path = Path(shot["path"])
+                inside = quote(path.relative_to(capture["path"]).as_posix(), safe="")
+                address = self.files.address(capture["capture_id"], "package", inside, path.name)
+                shot = {**shot, "file_url": address}
+            sides[name] = shot
+        return {**one, **sides, "url": web_address(one["url"])}
 
     def text(self, capture_id: str, other_id: str, query: DiffTextQuery) -> DiffText:
         found = self._compare(capture_id, other_id, item=(query.kind, query.native_id))

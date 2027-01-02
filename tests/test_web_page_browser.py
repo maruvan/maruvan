@@ -30,6 +30,7 @@ from maruvan_core.normalize import normalize_capture
 from maruvan_core.plugin_api import ResourceCandidate
 from maruvan_core.registry import discover_normalizers
 from maruvan_core.runner import RunRequest, RunResult, run_project
+from maruvan_core.screenshots import compare_screenshots
 from maruvan_core.viewer import page_thumbnails
 from maruvan_core.wacz import search_pages
 from maruvan_strategies import browser as browsers
@@ -184,6 +185,33 @@ def test_screenshot_thumbnail_pdf_and_dom(js_capture: RunResult) -> None:
     assert manifest["environment"]["browser"]
     assert manifest["stats"]["pages"] == 2 and manifest["stats"]["entities"] == {"page": 2}
     assert manifest["coverage"]["complete"] is True
+
+
+def test_fr_diff_05_two_captures_of_a_page(tmp_path: Path) -> None:
+    """The picture of a page that did not change is the same file, and a page that the site leads
+    to another address in every capture is still one page."""
+    site = AppSite()
+    site.put("/same", "<title>About</title><h1>About</h1>")
+    captures = []
+    with site.serve() as origin:
+        path = project(tmp_path, f"{origin}/", f"    urls: [{origin}/same, {origin}/news]\n")
+        for hours, month in (("9 to 18", "/2026/05"), ("10 to 19", "/2026/06")):
+            site.put("/", f"<title>Visit</title><h1>Open from {hours}</h1>")
+            site.put(month, f"<title>News</title><h1>News of {month}</h1>")
+            site.move("/news", month)
+            result = run(path, tmp_path)
+            assert result.exit_code == 0 and result.capture_dir is not None, result.message
+            captures.append(result.capture_dir)
+    found = {one["url"].removeprefix(origin): one for one in compare_screenshots(*captures)}
+    assert {url: one["same"] for url, one in found.items()} == {
+        "/": False,
+        "/same": True,
+        "/news": False,
+    }
+    for one in found.values():
+        for side, capture in (("before", captures[0]), ("after", captures[1])):
+            assert Path(one[side]["path"]).parent == capture / "data/screenshots"
+            assert (one[side]["width"], one[side]["whole"]) == (1366, True)
 
 
 def test_warc_records_as_the_page_received_them(js_capture: RunResult) -> None:

@@ -596,6 +596,21 @@
     "whole": "Afficher tous les changements du texte",
     "cut": "Le texte comporte plus de changements que cette page ne peut en afficher."
   },
+  "timeline": {
+    "title": "Nombre d’éléments",
+    "kind": "Compter",
+    "table": "Tous les chiffres",
+    "about": "Nombre d’éléments à chaque capture, du {{first}} au {{last}} : {{from}} au début, {{to}} à la fin."
+  },
+  "screenshots": {
+    "title": "Captures d’écran",
+    "page": "Page",
+    "other_group": "Les images diffèrent",
+    "same_group": "Les images sont identiques",
+    "same": "Les deux images sont identiques.",
+    "none": "Cette capture n’a pas d’image de la page.",
+    "cut": "L’image ne montre pas la page jusqu’à la fin."
+  },
   "feed": {
     "about": "À propos du canal",
     "verified": "vérifié",

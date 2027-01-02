@@ -42,6 +42,7 @@ import re
 import sqlite3
 import tempfile
 import zlib
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -942,6 +943,38 @@ class History:
             by_seq[seq][EVENTS[what - 1]] = count
         return found
 
+    def numbers(self) -> dict[str, dict[str, dict[str, dict[str, int]]]]:
+        """By the folder of a capture and the kind of objects: under ``counts`` how many are in
+        each of the :data:`STATES` at that time, as :meth:`standing` has them, and under
+        ``changes`` how many the capture found to be new, changed and so on. The events are read
+        once for all captures (FR-DIFF-04)."""
+        standing: dict[str, Counter[str]] = {}
+        moves: dict[int, dict[str, tuple[Counter[str], Counter[str]]]] = {}
+        for seq, kind, what, was, count in self.db.execute(
+            "SELECT capture, kind, what, was, count(*) FROM (SELECT e.capture, o.kind, e.what, "
+            "lag(e.what) OVER (PARTITION BY e.object ORDER BY e.capture) AS was "
+            "FROM events e JOIN objects o ON o.id = e.object) GROUP BY capture, kind, what, was"
+        ):
+            moved, changes = moves.setdefault(seq, {}).setdefault(kind, (Counter(), Counter()))
+            moved[_state_after(what)] += count
+            if was is not None:
+                moved[_state_after(was)] -= count
+            changes[EVENTS[what - 1]] += count
+        found = {}
+        for seq, folder in self.db.execute("SELECT seq, folder FROM captures ORDER BY seq"):
+            here = moves.get(seq, {})
+            for kind, (moved, _) in here.items():
+                standing.setdefault(kind, Counter()).update(moved)
+            found[folder] = {
+                kind: {
+                    "counts": {name: counts[name] for name in STATES.values()},
+                    "changes": {name: changes[name] for name in CHANGES},
+                }
+                for kind, counts in standing.items()
+                for changes in [here[kind][1] if kind in here else Counter[str]()]
+            }
+        return found
+
     @contextmanager
     def snapshot(self) -> Iterator[None]:
         """Several questions about the same state, whatever other processes add meanwhile."""
@@ -1084,9 +1117,8 @@ class History:
             "ORDER BY o.id)",
             (seq,),
         )
-        states = {_GONE: STATES[AWAY], _MISSING: STATES[LOST]}
         for number, kind, native_id, what in rows:
-            yield number, kind, native_id, states.get(what, STATES[THERE])
+            yield number, kind, native_id, _state_after(what)
 
     def find(self, keys: Iterable[tuple[str, str]]) -> dict[tuple[str, str], tuple[int, str]]:
         """The number and the state of those of these objects, by ``kind`` and ``native_id``,
@@ -1274,6 +1306,11 @@ class Told:
     """The id of the capture that has the version, when that one is not here."""
     turns: int
     """How often a capture found it changed, gone, back or missing."""
+
+
+def _state_after(what: int) -> str:
+    """Where an event leaves its object."""
+    return STATES[{_GONE: AWAY, _MISSING: LOST}.get(what, THERE)]
 
 
 def _detected(events: Sequence[tuple[str, str | None, str | None]]) -> str | None:

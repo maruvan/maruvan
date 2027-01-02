@@ -4,6 +4,8 @@ import type { Capture, CaptureDiff, DiffCounts, DiffItem } from "../api/schema.t
 import { Badge, Button, Loading, Problem } from "../components/basic.tsx";
 import { LOOKS, Places, What } from "../components/differences.tsx";
 import { Field } from "../components/filter.tsx";
+import { Screenshots } from "../components/screenshots.tsx";
+import { Timeline } from "../components/timeline.tsx";
 import { ToVersion } from "../components/versions.tsx";
 import { useText } from "../i18n.ts";
 import { Link, navigate, useAddress, withQuery } from "../router.tsx";
@@ -35,8 +37,8 @@ function sidesOf(captures: Capture[], query: URLSearchParams): [Capture, Capture
 }
 
 /** What is new, changed and gone between two captures (FR-DIFF-01…03, AC-27), the same lists as
- * those of `maruvan captures diff`. */
-export function Changes({ captures }: { captures: Capture[] }) {
+ * those of `maruvan captures diff`, and above them how the project grew (FR-DIFF-04). */
+export function Changes({ project, captures }: { project: string; captures: Capture[] }) {
   const { t, date } = useText();
   const { query } = useAddress();
   const sides = sidesOf(captures, query);
@@ -47,6 +49,7 @@ export function Changes({ captures }: { captures: Capture[] }) {
   const choose = (from: string, to: string) => navigate(withQuery({ from, to }));
   return (
     <div className="changes">
+      <Timeline project={project} captures={captures} chosen={later.capture_id} />
       <div className="row">
         <Field label={t("changes.from")} className="inline">
           {(id) => (
@@ -93,8 +96,12 @@ function Compared({
   earlier: string;
   later: string;
 }) {
-  const { t, number } = useText();
+  const { t, number, date } = useText();
   const { query } = useAddress();
+  const dayOf = (id: string) => {
+    const day = captures.find((one) => one.capture_id === id)?.finished_at;
+    return day ? date(day) : null;
+  };
   const change = CHANGES.find((one) => one === query.get("change")) ?? null;
   const kind = query.get("kind");
   const pages = useDiff(earlier, later, change, kind);
@@ -116,6 +123,14 @@ function Compared({
       )}
       {first.damaged > 0 && (
         <p className="note bad">{t("changes.damaged", { count: first.damaged })}</p>
+      )}
+      {first.screenshots.length > 0 && (
+        <Screenshots
+          key={`${earlier} ${later}`}
+          pages={first.screenshots}
+          before={dayOf(earlier)}
+          after={dayOf(later)}
+        />
       )}
       {any && <Filters found={first} change={change} kind={kind} />}
       <p role="status">

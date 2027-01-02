@@ -22,7 +22,6 @@ from __future__ import annotations
 import html
 import importlib.util
 import json
-import re
 import tempfile
 import threading
 from functools import cached_property
@@ -32,8 +31,9 @@ from typing import Any, Self
 from urllib.parse import parse_qs, quote, urlencode
 
 from ..errors import AccessDenied, UsageError
-from ..export import MANIFEST, has_entities, has_web, iter_entities, write_wacz
+from ..export import MANIFEST, has_web, write_wacz
 from ..languages import Language, locale_language
+from ..screenshots import THUMBNAIL, page_pictures
 from ..view import LiveView
 from ..view_texts import local_time
 from ..wacz import VirtualWacz, main_page, saved_address, search_pages
@@ -45,8 +45,6 @@ INSTALL_HINT = (
     "uv tool install 'maruvan[view]' (or pip install 'maruvan[view]'; uv sync in a checkout)"
 )
 PAGE_LIMIT = 50
-THUMBNAIL = re.compile(r"data/screenshots/(\d+\.thumb\.webp)")
-"""A small picture of a page that ``web.page.browser`` recorded, as its entity names it."""
 
 REPLAY_CSP = (
     "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: mediastream:; "
@@ -199,20 +197,10 @@ class ReplayServer(LocalServer):
 
 def page_thumbnails(capture: Path) -> dict[str, str]:
     """The names of the thumbnails in ``data/screenshots`` by the address of their page
-    (FR-VIEW-12). A capture without screenshots, such as a crawl of a million pages, is not
-    read for it."""
-    folder = capture / "data" / "screenshots"
-    if folder.is_symlink() or not folder.is_dir() or not has_entities(capture):
-        return {}
+    (FR-VIEW-12)."""
     found: dict[str, str] = {}
-    for entity in iter_entities(capture):
-        extra = entity.get("extra")
-        name = extra.get("thumbnail") if isinstance(extra, dict) else None
-        named = THUMBNAIL.fullmatch(str(name))
-        if entity.get("kind") == "page" and entity.get("url") and named:
-            path = folder / named[1]
-            if path.is_file() and not path.is_symlink():  # an imported package may say anything
-                found.setdefault(str(entity["url"]), named[1])
+    for entity, path in page_pictures(capture, THUMBNAIL):
+        found.setdefault(str(entity["url"]), path.name)
     return found
 
 

@@ -100,7 +100,7 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       again("projects");
       again("collections");
       again("project", ...(data.project_id ? [String(data.project_id)] : []));
-      for (const told of ["diff", "marks", "history", "state", "notices"]) again(told);
+      for (const told of ["diff", "marks", "history", "state", "timeline", "notices"]) again(told);
       break;
     case "schedule.updated":
       again("schedules");
@@ -357,6 +357,13 @@ export const useHistory = (project: string, { kind, native_id }: ObjectName) =>
   useQuery({
     queryKey: ["history", project, kind, native_id],
     queryFn: () => call("history", { path: { project_id: project }, query: { kind, native_id } }),
+  });
+
+/** How many objects a project had at each of its captures. */
+export const useTimeline = (project: string) =>
+  useQuery({
+    queryKey: ["timeline", project],
+    queryFn: () => call("timeline", { path: { project_id: project } }),
   });
 
 /** How much a project had at the time of a capture, and how much of it was gone. */

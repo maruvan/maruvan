@@ -574,6 +574,21 @@
     "whole": "Alle Änderungen im Text anzeigen",
     "cut": "Der Text hat mehr Änderungen, als diese Seite anzeigen kann."
   },
+  "timeline": {
+    "title": "Anzahl der Elemente",
+    "kind": "Zählen",
+    "table": "Alle Zahlen",
+    "about": "Anzahl der Elemente bei jedem Snapshot, vom {{first}} bis zum {{last}}: {{from}} am Anfang, {{to}} am Ende."
+  },
+  "screenshots": {
+    "title": "Screenshots",
+    "page": "Seite",
+    "other_group": "Die Bilder unterscheiden sich",
+    "same_group": "Die Bilder sind gleich",
+    "same": "Beide Bilder sind gleich.",
+    "none": "Dieser Snapshot hat keinen Screenshot der Seite.",
+    "cut": "Das Bild zeigt die Seite nicht bis zum Ende."
+  },
   "feed": {
     "about": "Über den Kanal",
     "verified": "verifiziert",

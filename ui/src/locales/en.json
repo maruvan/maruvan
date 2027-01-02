@@ -574,6 +574,21 @@
     "whole": "Show all changes of the text",
     "cut": "The text has more changes than this page can show."
   },
+  "timeline": {
+    "title": "Number of items",
+    "kind": "Count",
+    "table": "All numbers",
+    "about": "Number of items at each capture, from {{first}} to {{last}}: {{from}} at first, {{to}} in the end."
+  },
+  "screenshots": {
+    "title": "Screenshots",
+    "page": "Page",
+    "other_group": "The pictures differ",
+    "same_group": "The pictures are the same",
+    "same": "Both pictures are the same.",
+    "none": "This capture has no screenshot of the page.",
+    "cut": "The picture does not show the page down to its end."
+  },
   "feed": {
     "about": "About the channel",
     "verified": "verified",

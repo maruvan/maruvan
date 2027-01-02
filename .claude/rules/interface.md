@@ -100,6 +100,12 @@ at an entity (`item`) in the viewer that shows its kind (`SHOWN`). Tests in
 `differences.py` gives the document of `compare.py` to the tab "Changes" (`Changes.tsx`), without
 paths and with the beginning of a long text; `capture.compared` tells the pages that a run counted
 the changes of its capture. Tests in `tests/test_serve_diff.py` and `tests/test_ui_diff.py` (AC-27).
+The screenshots in it are files of the two packages, which the server of files gives (`/package/`).
+
+The chart of the same tab (`timeline.tsx`, the axes in `chart.ts`, tests in `ui/tests/chart.test.ts`) is an SVG without a library that
+stretches to its width: only lines are in it, and the marks, the labels and the zones for the pointer are HTML at a share of the
+width. It is for the eyes and the pointer, so nothing in it takes the focus: what it shows and where it leads has to be in the table
+below it too (FR-UI-08).
 
 `histories.py` (FR-VIEW-24, FR-VER-06) is `timeline.py` for the viewers: every item of a viewer has
 `objects` (`kind` and `native_id`, the same in every capture; `object_of` of `opened.py`), the pages

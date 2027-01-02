@@ -1,5 +1,6 @@
-"""``maruvan captures state`` and ``maruvan captures history``: a project at the time of a capture,
-and when an object came, changed and went (FR-VER-06).
+"""``maruvan captures state``, ``maruvan captures timeline`` and ``maruvan captures history``: a
+project at the time of a capture and of all captures, and when an object came, changed and went
+(FR-VER-06, FR-DIFF-04).
 
 What real sources and real runs give is in ``test_compare_sources.py``."""
 
@@ -10,6 +11,7 @@ import random
 import shutil
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -22,9 +24,9 @@ from maruvan_cli.app import app
 from maruvan_core.errors import UsageError
 from maruvan_core.exitcodes import ExitCode
 from maruvan_core.export import iter_entities
-from maruvan_core.history import History, HistoryUnavailable
+from maruvan_core.history import CHANGES, History, HistoryUnavailable
 from maruvan_core.storage import Storage
-from maruvan_core.timeline import object_history, object_marks, project_state
+from maruvan_core.timeline import object_history, object_marks, project_state, project_timeline
 from maruvan_core.versions import CaptureDamaged, CapturesChanged
 from test_compare import damage, message, photo
 
@@ -43,6 +45,10 @@ def state(past: Past, at: str | None = None, **options: Any) -> Document:
 
 def history(past: Past, ref: str, **options: Any) -> Document:
     return object_history(Storage(past.storage), past.directory, ref, **options)
+
+
+def timeline(past: Past) -> Document:
+    return project_timeline(Storage(past.storage), past.directory)
 
 
 def cli(past: Past, command: str, *args: str, code: int = 0) -> Any:
@@ -138,6 +144,23 @@ def test_fr_ver_06_every_moment_is_what_the_source_was(past: Past, seed: int) ->
         assert all(one["version"] is not None for one in away["items"])
         counts = {"there": len(now), "missing": 0, "gone": len(gone)}
         assert document["counts"] == away["counts"] == counts
+    for capture, told in zip(captures, timeline(past)["captures"], strict=True):
+        then = state(past, capture, limit=0)
+        number = captures.index(capture)
+        assert (told["capture_id"], told["started_at"]) == (capture, started(past, capture))
+        assert told["counts"] == then["counts"]
+        assert {kind: one["counts"] for kind, one in told["kinds"].items()} == then["kinds"]
+        found = Counter(
+            (kinds[name], what)
+            for name, events in truth.items()
+            for what, at in events
+            if at == number
+        )
+        for kind, one in told["kinds"].items():
+            assert one["changes"] == {what: found[kind, what] for what in CHANGES}
+        assert told["changes"] == {
+            what: sum(one["changes"][what] for one in told["kinds"].values()) for what in CHANGES
+        }
     marks = object_marks(
         Storage(past.storage), past.directory, [(kind, name) for name, kind in kinds.items()]
     )
@@ -470,3 +493,66 @@ def test_adr_0049_a_package_that_is_damaged_later(days: tuple[Past, list[str]]) 
     assert names(found) == ["p0", "p1", "p2"]
     assert [one["title"] for one in found["items"]] == ["p0", "p1", None]
     assert [one["capture"] for one in found["errors"]] == [str(past.folder(third))]
+
+
+# --- all captures of a project (FR-DIFF-04) -----------------------------------------------------
+
+
+def test_fr_diff_04_what_is_missing_is_counted_apart(past: Past) -> None:
+    many = [page(f"p{n}") for n in range(30)]
+    past.capture(many, areas=[listing("page")])
+    past.capture([page("a")], areas=[listing("page")])  # too much at once
+    past.capture([page("a")], areas=[listing("page")])
+    past.capture([page("a"), page("p1")], areas=[listing("page")])
+    found = timeline(past)["captures"]
+    assert [tuple(one["counts"].values()) for one in found] == [
+        (30, 0, 0),
+        (1, 30, 0),
+        (1, 0, 30),
+        (2, 0, 29),
+    ]
+    assert [{what: count for what, count in one["changes"].items() if count} for one in found] == [
+        {"new": 30},
+        {"new": 1, "missing": 30},
+        {"gone": 30},
+        {"returned": 1},
+    ]
+
+
+def test_fr_diff_04_every_kind_has_its_line(past: Past) -> None:
+    past.capture([page("a")], areas=[])
+    second = past.capture([page("a", "other"), page("b"), file("f")], areas=[])
+    third = past.capture([page("a", "other")])
+    said = json.loads(cli(past, "timeline", "--json").stdout)
+    assert said == timeline(past)
+    assert said["project"]["name"] == "example" and said["errors"] == []
+    assert [one["checked"] for one in said["captures"]] == [True, True, False]
+    # a capture that missed a page and a file does not make them fewer
+    assert [one["counts"]["there"] for one in said["captures"]] == [1, 3, 3]
+    assert list(said["captures"][2]["kinds"]) == ["page", "file"]
+    assert list(said["captures"][0]["kinds"]) == ["page"]
+    lines = cli(past, "timeline").stdout.splitlines()
+    assert [line.split()[:3] for line in lines][1:] == [
+        [started(past, second), second, "3"],
+        [started(past, third), third, "3"],
+    ]
+    assert lines[1].endswith("  2 new, 1 changed") and lines[2].endswith("3")
+    files = cli(past, "timeline", "--kind", "file").stdout.splitlines()
+    assert [line.split()[2:] for line in files] == [["0"], ["1", "1", "new"], ["1"]]
+    result = cli(past, "timeline", "--kind", "elephant", code=ExitCode.USAGE)
+    assert "unknown kind 'elephant'" in result.output
+
+
+def test_fr_diff_04_a_project_without_captures_and_one_that_is_damaged(past: Past) -> None:
+    assert cli(past, "timeline").stdout == "no finished captures yet\n"
+    first = past.capture([page("a")], areas=[])
+    second = past.capture([page("a"), page("b")], areas=[])
+    third = past.capture([page("a"), page("b"), page("c")], areas=[])
+    damage(past, second)
+    found = timeline(past)
+    assert [(one["capture_id"], one["counts"]["there"]) for one in found["captures"]] == [
+        (first, 1),
+        (third, 3),
+    ]
+    assert [one["capture"] for one in found["errors"]] == [str(past.folder(second))]
+    assert str(past.folder(second)) in cli(past, "timeline").stderr

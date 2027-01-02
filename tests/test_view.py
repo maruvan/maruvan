@@ -32,6 +32,7 @@ from warcio.warcwriter import WARCWriter
 from browser_fixture import browser_available, open_browser
 from mail_fixture import messages, write_mbox
 from maruvan_cli.app import app
+from maruvan_core import screenshots
 from maruvan_core import viewer as viewer_module
 from maruvan_core import wacz as wacz_module
 from maruvan_core.errors import UsageError
@@ -690,7 +691,7 @@ def test_fr_view_12_a_capture_without_screenshots_is_not_read_for_them(
 ) -> None:
     """The entities of a crawl can be a million lines."""
     shutil.rmtree(pictured / "data" / "screenshots")
-    monkeypatch.setattr(viewer_module, "iter_entities", lambda *_: pytest.fail("entities read"))
+    monkeypatch.setattr(screenshots, "iter_entities", lambda *_: pytest.fail("entities read"))
     assert page_thumbnails(pictured) == {}
 
 

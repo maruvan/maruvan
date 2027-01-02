@@ -283,7 +283,7 @@ Released as 0.6.0 on 2027-01-01. The other new sources that were planned for it 
 - [Lists of links in the interface](guides/interface.md#save-a-list-of-links) — done.
 - [One bandwidth limit](guides/large-captures.md#leave-some-of-the-line-free) for all captures of the computer (`bandwidth`) — done.
 - [The disk space](guides/interface.md#see-what-takes-the-space) that collections, projects and kinds of data take, as a page and a command (`maruvan storage usage`) — done.
-- The screenshots of two captures side by side, and a chart of how many items the captures of a project have.
+- [The screenshots of two captures side by side](guides/interface.md#see-what-changed), and a chart of how many items the captures of a project have (`maruvan captures timeline`) — done.
 
 ## 0.8 — desktop app
 

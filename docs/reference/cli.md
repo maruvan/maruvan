@@ -915,6 +915,9 @@ between, or ask for the [history](#maruvan-captures-history) of one object. The 
 lists. When the later capture is partial, or does not say what it checked, a note says
 that not everything that is gone may be listed.
 
+Pages that `web.page.browser` recorded also have a screenshot. The command names the files of both captures after the list, and
+says when they are the same picture. A page is listed there whether its text differs or not.
+
 With `--text`, words that only the earlier text has are in `[-…-]`, words that only the later one has
 in `{+…+}`, with a little of the text around them; `…` stands between the places. White space and line
 breaks are not a difference. Files are compared by their SHA-256; `--text` does not look into documents.
@@ -930,6 +933,7 @@ In JSON:
 | `total` | How many objects fit `--change` and `--kind` |
 | `items` | The page: `change`, `kind`, `native_id`, `url`, `title`, `snippet` (the beginning of the text, when there is no title), `created_at`, `before` and `after` |
 | `next_cursor` | For `--cursor`, together with the ids of the two captures; `null` on the last page |
+| `screenshots` | Since 0.7: the pages with a screenshot in one of the captures: `url`, `title`, `same` (both files are the same), `before` and `after` with `path`, `width`, `height` and `whole` (the picture shows the page down to its end), or `null`. Empty on the pages after the first |
 | `errors` | Damaged captures, which take no part: `capture`, `error` |
 
 `before` and `after` lead to the two versions: `capture_id` and `entity_id`, `title`, and `file` with
@@ -996,6 +1000,38 @@ version. It is `null` when no capture had saved the object by then.
 
 The exit code is 2 when the project has no capture made by that day, the capture belongs to another
 project or the cursor to another capture, and 5 when the named capture is damaged.
+
+## maruvan captures timeline
+
+Shows how many objects a project had at each of its captures, and what each capture found. New in 0.7 (FR-DIFF-04).
+
+```bash
+maruvan captures timeline example-org
+maruvan captures timeline example-org --kind page
+```
+
+| Argument or option | Meaning |
+|---|---|
+| `PROJECT` | Project name |
+| `--kind KIND` | Count only this kind, such as `page`, `post`, `message`, `file` |
+| `--storage DIR`, `--collection NAME` | Where to look |
+| `--json` | Machine-readable output |
+
+```text
+2026-11-20T10:00:04Z  cap_01JCZQ4D5E6F7G8H9J0KMNPQRS        412  412 new
+2026-11-27T10:00:05Z  cap_01JDX0A1B2C3D4E5F6G7H8J9KM        415  5 new, 1 changed, 2 gone
+2026-12-04T10:00:03Z  cap_01JE2Q7B3C4D5E6F7G8H9J0KMN        429  14 new
+```
+
+The number is what [`maruvan captures state`](#maruvan-captures-state) says is `there`: what all captures up to that one say
+together. So a capture that missed a page does not make it fewer. The tab **Changes** of the
+[interface](../guides/interface.md#see-what-changed) draws it.
+
+In JSON, `project` has `id`, `name` and `collection`, and `captures` lists the captures, the oldest first: `capture_id`, `started_at`,
+`checked` (whether it says what it checked), `counts` (`there`, `missing`, `gone`), `changes` (`new`, `changed`, `gone`, `returned`,
+`missing`) and `kinds` with both for every kind, whatever `--kind` is. `errors` names the damaged captures, which take no part.
+
+The exit code is 0, also for a project without captures.
 
 ## maruvan captures history
 

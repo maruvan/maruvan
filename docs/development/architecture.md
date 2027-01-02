@@ -74,7 +74,8 @@ All in `packages/maruvan-core/src/maruvan_core/`:
 | `checked.py`, `history.py`, `previous.py` | What a capture checked besides what it saved (`checked.jsonl.gz`, `coverage.checked`), and the history of a project: what is new, changed and gone, found by comparing its captures ([ADR-0049](../adr/0049-versions-and-deletions.md), in Russian); `ctx.previous` gives a strategy what the captures before saw |
 | `keep.py` | Which captures of a project stay by its rules, and why; the others go to the trash after a new capture ([ADR-0052](../adr/0052-retention.md), in Russian) |
 | `compare.py`, `textdiff.py` | Two captures side by side for `maruvan captures diff`: the objects that differ come from the history, their two versions from the packages; `textdiff.py` finds the words that differ between two texts |
-| `timeline.py` | A project at the time of a capture and the history of one object, for `maruvan captures state` and `maruvan captures history` |
+| `timeline.py` | A project at the time of a capture and the history of one object, for `maruvan captures state` and `maruvan captures history`; and how many objects it had at each capture, for `maruvan captures timeline` |
+| `screenshots.py` | The pictures of pages that a browser took: the thumbnails for the viewer, and the screenshots of two captures for `compare.py` ([ADR-0071](../adr/0071-screenshots-and-timeline.md), in Russian) |
 | `versions.py` | What the packages have of the versions that the history names: title, address, file, attachments; for `compare.py` and `timeline.py` |
 | `view.py` | The static HTML view of a capture (`maruvan export --format html`): pages built from the entities, media copied with package paths, no scripts |
 | `containers.py` | Docker and Podman through their command-line clients: which one runs, an image by its digest, a container that is started and stopped (FR-TOOL-06) |

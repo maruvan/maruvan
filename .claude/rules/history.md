@@ -7,6 +7,7 @@ paths:
   - "packages/maruvan-core/src/maruvan_core/compare.py"
   - "packages/maruvan-core/src/maruvan_core/textdiff.py"
   - "packages/maruvan-core/src/maruvan_core/timeline.py"
+  - "packages/maruvan-core/src/maruvan_core/screenshots.py"
   - "packages/maruvan-core/src/maruvan_core/catalog/index.py"
   - "packages/maruvan-cli/src/maruvan_cli/serve/differences.py"
   - "packages/maruvan-cli/src/maruvan_cli/serve/histories.py"
@@ -16,6 +17,8 @@ paths:
   - "tests/test_compare*.py"
   - "tests/test_textdiff.py"
   - "tests/test_timeline.py"
+  - "tests/test_screenshots.py"
+  - "tests/screenshot_fixture.py"
 ---
 
 # History and comparison of captures
@@ -60,9 +63,18 @@ has the attachments in it, `edited` says that it is another version. `textdiff.p
 that differ, with a limit of work. Tests in `tests/test_compare.py` (random histories against the
 source), `tests/test_compare_sources.py` (real runs) and `tests/test_textdiff.py`.
 
+`screenshots.py` (FR-DIFF-05, ADR-0071) gives `compare.py` the pictures of both captures, apart from the objects: a page may look
+different with the same text. A page is the address that was asked for (`requested_url`), and the name of a file in an entity is believed
+only when it is one that `web.page.browser` writes. `same` compares files, not points. The thumbnails of the viewer come from there too.
+Notifications ask `compare_captures` without pictures. Tests in `tests/test_screenshots.py` with `tests/screenshot_fixture.py`.
+
 ## A project in time
 
 `timeline.py` (FR-VER-06) is `maruvan captures state` and `maruvan captures history`: a project at
 the time of a capture, which knows only what the captures up to it said, and the events of one
 object (`tests/test_timeline.py`). Both and `compare.py` read the versions that the history names
 through `versions.py`.
+
+`project_timeline` (FR-DIFF-04) is `maruvan captures timeline` and the chart of the interface: the numbers of `project_state` for
+every capture, from one query (`History.numbers`). The counts in the catalog (`changes_json`) are not enough for it: they have what
+changed, not how many there are.

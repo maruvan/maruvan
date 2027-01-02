@@ -103,7 +103,7 @@ export function Project({ id }: { id: string }) {
           {
             id: "changes",
             label: t("project.tab_changes"),
-            content: captures.length > 0 ? <Changes captures={captures} /> : empty,
+            content: captures.length > 0 ? <Changes project={id} captures={captures} /> : empty,
           },
           {
             id: "package",
