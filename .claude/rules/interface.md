@@ -120,8 +120,8 @@ page can forge it, so it is only looked up. Tests in `tests/test_serve_versions.
 ## The pages
 
 `ui/` — the pages of `maruvan serve` (ADR-0040): React and TypeScript, Vite, Biome, npm packages
-only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Six screens in
-`src/screens/` (`Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`, and the
+only from `package-lock.json` (`npm ci --ignore-scripts`, Node.js 24+). Seven screens in
+`src/screens/` (`Storage.tsx` is the disk space, counted by `serve/usages.py` in a thread, one count at a time; `Monitoring.tsx` has the schedules, with `src/components/schedule.tsx`, and the
 notifications, with `src/components/notices.tsx`; `Project.tsx` has the rules of `keep` in
 `src/components/keep.tsx` and the tab `Settings.tsx`, whose form keeps only the edits of the user,
 `src/change.ts`, and sends a merge patch), and the viewers `Feed.tsx` (a channel), `Files.tsx`

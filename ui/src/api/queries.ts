@@ -126,6 +126,9 @@ function take(client: QueryClient, { name, data }: ServerEvent): void {
       });
       if (data.ready) again("search");
       break;
+    case "usage.updated":
+      again("usage");
+      break;
     case "storage.warning":
       again("status");
       if (data.kind === "damaged") again("project");
@@ -144,6 +147,18 @@ export const useTemplates = () =>
 
 export const useCollections = () =>
   useQuery({ queryKey: ["collections"], queryFn: () => call("collections") });
+
+/** What the storage takes on the disk, as it was counted last (FR-STO-10). */
+export const useUsage = () => useQuery({ queryKey: ["usage"], queryFn: () => call("usage") });
+
+/** Count it, unless the last count still holds; `again` counts anyway. */
+export function useCountUsage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (again: boolean) => call("count_usage", { body: { again } }),
+    onSuccess: () => askAgain(client, ["usage"]),
+  });
+}
 
 export const useDetection = (id: string | null, language: Language) =>
   useQuery({

@@ -185,15 +185,18 @@ from .models import (
     StateQuery,
     Status,
     StorageStatus,
+    StorageUsage,
     Strategies,
     Templates,
     UnfinishedCapture,
+    UsageRequest,
     View,
     ViewRequest,
 )
 from .packages import Packages
 from .searches import Searches
 from .trees import Trees
+from .usages import Usages
 from .views import Views
 
 GROUPS: dict[str, tuple[str, ...]] = {
@@ -234,6 +237,7 @@ class Api:
         differences: Differences,
         histories: Histories,
         detections: Detections,
+        usages: Usages,
         *,
         workers: int,
         worker_running: Callable[[], bool],
@@ -254,6 +258,7 @@ class Api:
         self.differences = differences
         self.histories = histories
         self.detections = detections
+        self.usages = usages
         self.workers = workers
         self.worker_running = worker_running
         self.exchange = exchange
@@ -423,6 +428,15 @@ class Api:
     def collections(self) -> Collections:
         """Collections that have projects."""
         return Collections.model_validate({"collections": list_collections(self.catalog)})
+
+    def usage(self) -> StorageUsage:
+        """What the storage takes on the disk, as it was counted last (FR-STO-10)."""
+        return self.usages.get()
+
+    def count_usage(self, body: UsageRequest) -> StorageUsage:
+        """Count what the storage takes on the disk, unless the last count still holds. The event
+        ``usage.updated`` tells how far it is and when it is ready."""
+        return self.usages.count(again=body.again)
 
     def project(self, project_id: str) -> ProjectDetail:
         """A project with its captures, the newest first."""

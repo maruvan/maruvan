@@ -242,6 +242,7 @@ from maruvan_core.trash import (
     trash_project,
 )
 from maruvan_core.upgrade import upgrade_file
+from maruvan_core.usage import measure
 from maruvan_core.verify import VerifyReport, capture_targets
 from maruvan_core.viewer import Viewer
 from maruvan_core.warc import mask_urls_in_text
@@ -2111,6 +2112,86 @@ def storage_show(storage: StorageOption = None, json_output: JsonOption = False)
             typer.echo("nothing is stored there yet", err=True)
     if status["exit_code"]:
         raise typer.Exit(status["exit_code"])
+
+
+@storage_app.command("usage")
+def storage_usage(
+    limit: Annotated[
+        int, typer.Option("--limit", min=0, help="Projects to show, the largest first.")
+    ] = 20,
+    storage: StorageOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    """Show what the storage takes on the disk: by part, kind of data, collection and project.
+
+    These are the blocks on the disk, not the sizes of the files: a file that captures share
+    counts once (FR-STO-07). What counts for the trash is what `maruvan trash empty` gives back.
+    With --json the list has all projects.
+    """
+    try:
+        usage = measure(Storage(_root(storage, json_output)))
+    except MaruvanError as exc:
+        raise _fail(exc, json_output) from None
+    assert usage is not None  # nobody stops it
+    if json_output:
+        _print_json({"exit_code": 0, **usage.to_dict()})
+        return
+    disk = usage.disk
+    typer.echo(f"{usage.root}: {human_bytes(usage.total.bytes)} in {usage.total.files} files")
+    typer.echo(f"disk: {human_bytes(disk.free)} free of {human_bytes(disk.total)}")
+    if usage.shared:
+        typer.echo(f"shared by captures: {human_bytes(usage.shared)} that is on the disk once")
+    groups: list[tuple[str, list[tuple[str, int, str]]]] = [
+        ("parts", [(PART_NAMES[part], one.bytes, "") for part, one in usage.parts.items()]),
+        ("kinds of data", [(KIND_NAMES[kind], one.bytes, "") for kind, one in usage.kinds.items()]),
+        ("collections", [(name, one.bytes, "") for name, one in usage.collections.items()]),
+        (
+            "projects",
+            [
+                (
+                    f"{one.collection}/{one.name}",
+                    one.bytes,
+                    f"  ({human_bytes(one.unfinished)} in interrupted captures)"
+                    if one.unfinished
+                    else "",
+                )
+                for one in usage.projects[:limit]
+            ],
+        ),
+    ]
+    for title, rows in groups:
+        shown = sorted((row for row in rows if row[1]), key=lambda row: -row[1])
+        if shown:
+            typer.echo(f"\n{title}:")
+        for name, size, note in shown:
+            typer.echo(f"  {human_bytes(size):>9}  {name}{note}")
+    if len(usage.projects) > limit:
+        typer.echo(f"  and {len(usage.projects) - limit} more: --limit, or --json for all")
+    if usage.unread:
+        typer.echo(
+            f"warning: {usage.unread} files or folders could not be looked at; they are not "
+            "in these numbers",
+            err=True,
+        )
+
+
+PART_NAMES = {
+    "captures": "captures",
+    "trash": "trash",
+    "derived": "search index, history of changes",
+    "catalog": "catalog and its copies",
+    "other": "other files",
+}
+KIND_NAMES = {
+    "web": "web pages and answers of servers",
+    "video": "video",
+    "audio": "audio",
+    "image": "pictures",
+    "document": "documents",
+    "archive": "archives",
+    "data": "descriptions, lists and logs",
+    "other": "other files",
+}
 
 
 @storage_app.command("use")

@@ -338,6 +338,28 @@ capture: every file in it, whatever kind of capture it is. It works as
 
 A WARC file of 200 MB opens in about two seconds. The search goes through one file at a time.
 
+## See what takes the space
+
+New in 0.7.
+
+**Disk space** in the library, below the collections, shows how much the storage takes and how much is free on its disk.
+The same page opens from the message that the disk is nearly full.
+
+- **What takes the space**: captures, the trash, the search index with the history of changes, and the catalog.
+- **Kinds of data in the captures**: web pages, video, audio, pictures, documents, archives and others. A picture that is
+  only in a WARC file counts as a web page.
+- **Collections** and **Projects**, the largest first. A collection opens the list of its projects, and a project
+  opens its page. What belongs to interrupted captures is named, because they stay until they go on or you delete them.
+
+These numbers are the space on the disk, and the library shows the sizes of captures. A file that did not change
+[is on the disk once](../reference/storage-and-environment.md#files-that-captures-share) for all captures of the
+project, so a project can take much less than its captures together. The number of the trash is what emptying it gives back.
+
+The page counts again when you open it and something has changed. **Count again** does it at any time. It deletes nothing:
+use [`maruvan trash empty`](../reference/cli.md#maruvan-trash-empty) and the
+[rules of a project](#keep-only-some-captures). In a terminal, [`maruvan storage usage`](../reference/cli.md#maruvan-storage-usage)
+shows the same numbers.
+
 ## Search in everything
 
 New in 0.4.
@@ -390,5 +412,5 @@ passwords or tokens, but they name your projects.
 
 ## What still needs the terminal
 
-Several links at once, imports of mail and Google Takeout, logins, exports, deletion, and moving
+Imports of mail and Google Takeout, logins, exports, deletion, and moving
 the storage: see the [CLI reference](../reference/cli.md).

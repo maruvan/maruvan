@@ -38,7 +38,7 @@ the limit of a rule (40,000 characters), and that every pattern matches a file.
   - `plugins-and-tools.md` — the registry of plugins, external tools and their installation.
   - `normalizers.md` — entities built again from the raw layer, contents that are only in WARC.
   - `projects.md` — templates, upgrades and edits of project files, renaming.
-  - `storage.md` — the storage folder and moving it, files shared by captures.
+  - `storage.md` — the storage folder and moving it, files shared by captures, disk space.
   - `keep.md` — which captures stay, the trash.
   - `catalog.md` — `maruvan.db`: jobs, the queue, the worker, integrity checks, annotations.
   - `schedules.md` — schedules and notifications.

@@ -1292,6 +1292,31 @@ maruvan storage show
 Exit code 8 when the storage of the setting is not there, for example because its disk is
 not connected; 6 while the storage is being moved.
 
+## maruvan storage usage
+
+Show what the storage takes on the disk: by part, kind of data, collection and project (FR-STO-10). New in 0.7.
+
+```bash
+maruvan storage usage
+```
+
+| Option | Meaning |
+|---|---|
+| `--limit N` | Projects to show, the largest first. 20 by default |
+| `--storage DIR` | Storage root |
+| `--json` | `storage`, `counted_at`, `bytes`, `files`, `shared`, `unread`, `disk` (`free`, `total`, `reserve`), `parts`, `kinds`, `collections` and `projects`, each with `bytes` and `files`. A project also has `collection`, `name`, `project_id` and `unfinished`, the bytes of its interrupted captures. `--limit` does not change it |
+
+- The numbers are the space on the disk, not the sizes of the files. A file that captures
+  [share](storage-and-environment.md#files-that-captures-share) counts once, and `shared` is what the others would take. On
+  Windows they are the sizes of the files, and a hard link counts once.
+- The parts are `captures`, `trash`, `derived` (the search index, the history of changes and entities that were
+  built again), `catalog` (with its copies) and `other`. The bytes of `trash` are what `maruvan trash empty` gives back.
+- The kinds divide the captures: `web`, `video`, `audio`, `image`, `document`, `archive`, `data` (descriptions, lists and
+  logs) and `other`. What is inside a WARC file is `web`.
+- `unread` counts files and folders that could not be looked at.
+
+The command changes nothing. 100,000 files take about a second on an SSD. Exit code 8 when the storage is not there.
+
 ## maruvan storage use
 
 Keep projects and captures in another folder from now on. New in 0.2.

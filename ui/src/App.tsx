@@ -14,6 +14,7 @@ import { Monitoring } from "./screens/Monitoring.tsx";
 import { Project } from "./screens/Project.tsx";
 import { Save } from "./screens/Save.tsx";
 import { Search } from "./screens/Search.tsx";
+import { Storage } from "./screens/Storage.tsx";
 import { useSignedIn } from "./session.ts";
 
 const NAME = "Maruvan";
@@ -27,6 +28,7 @@ function screenOf(path: string): ReactNode {
   if (path === "/library") return <Library key="library" />;
   if (path === "/monitoring") return <Monitoring key="monitoring" />;
   if (path === "/search") return <Search key="search" />;
+  if (path === "/storage") return <Storage key="storage" />;
   const project = /^\/projects\/([^/]+)$/.exec(path)?.[1];
   if (project) return <Project key={project} id={decodeURIComponent(project)} />;
   return <Save key="save" />;
@@ -119,12 +121,12 @@ function Notices({ connected }: { connected: boolean }) {
   const { t, bytes } = useText();
   const status = useStatus().data;
   const notes: string[] = [];
+  const low = connected && status?.storage.low;
   if (!connected) notes.push(t("notice.offline"));
   else if (status) {
     const { storage } = status;
     if (!storage.available) notes.push(t("notice.away", { path: storage.path }));
     else if (!status.worker_running) notes.push(t("notice.queue"));
-    if (storage.low) notes.push(t("notice.low", { free: bytes(storage.free ?? 0) }));
     if (status.damaged.length) notes.push(t("notice.damaged", { count: status.damaged.length }));
   }
   return (
@@ -134,6 +136,12 @@ function Notices({ connected }: { connected: boolean }) {
           {note}
         </p>
       ))}
+      {low && (
+        <p className="note bad">
+          {t("notice.low", { free: bytes(status.storage.free ?? 0) })}{" "}
+          <Link href="/storage">{t("usage.title")}</Link>
+        </p>
+      )}
     </div>
   );
 }

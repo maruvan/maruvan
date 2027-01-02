@@ -5,8 +5,10 @@ paths:
   - "packages/maruvan-core/src/maruvan_core/settings.py"
   - "packages/maruvan-core/src/maruvan_core/relocate.py"
   - "packages/maruvan-core/src/maruvan_core/sharing.py"
+  - "packages/maruvan-core/src/maruvan_core/usage.py"
   - "tests/test_storage_location.py"
   - "tests/test_shared_files.py"
+  - "tests/test_usage.py"
 ---
 
 # Storage folder and shared files
@@ -37,3 +39,12 @@ package is being closed, because what is written into it is written into the oth
 `payload_policy: auto`. The import and `relocate.py` share too. A failure never stops a capture.
 `MARUVAN_SHARE_FILES` is `auto`, `clone`, `link` or `off`. Tests in `tests/test_shared_files.py`
 (AC-28) ask the disk where a file lies (`place`).
+
+## What it takes on the disk
+
+`usage.py` (ADR-0070, FR-STO-10): `measure` walks through the storage and counts blocks, not the sizes of files. Nothing of it
+is written to the disk. A file with shared blocks (`clone_id`, or a hard link) counts for the first that has it, so the order matters: projects
+before the trash, whole captures before interrupted ones. A new folder of the storage needs a line in `PARTS`, or it is "other";
+a new folder of a package may need one in `kind_of`. Files beside the folders of collections and projects (`.DS_Store`, and `._name` on exFAT)
+are no projects. The command is `maruvan storage usage`, the page `Storage.tsx` with `serve/usages.py`. Tests in `tests/test_usage.py`;
+clones of Btrfs and XFS were never seen on a real disk.

@@ -1449,6 +1449,15 @@ export interface StorageStatus {
   low: boolean;
 }
 
+export interface StorageUsage {
+  state: "none" | "counting" | "ready" | "failed";
+  /** Files counted so far. */
+  files_seen: number;
+  error: Failure | null;
+  /** The last count, also while a new one runs. */
+  usage: Usage | null;
+}
+
 export interface Strategies {
   strategies: Strategy[];
 }
@@ -1495,6 +1504,70 @@ export interface UnfinishedCapture {
   capture_id: string | null;
   strategy: string | null;
   started_at: string | null;
+}
+
+export interface Usage {
+  storage: string;
+  counted_at: string;
+  bytes: number;
+  files: number;
+  /** Bytes that were saved because captures share files. */
+  shared: number;
+  /** Files and folders that could not be looked at. */
+  unread: number;
+  disk: UsageDisk;
+  parts: UsagePart[];
+  /** Of the part captures. */
+  kinds: UsageKind[];
+  /** The largest first. */
+  collections: UsageCollection[];
+  /** The largest first. */
+  projects: UsageProject[];
+}
+
+export interface UsageCollection {
+  name: string;
+  bytes: number;
+  files: number;
+}
+
+export interface UsageDisk {
+  free: number;
+  total: number;
+  /** Captures pause when less than this is free (FR-JOB-09). */
+  reserve: number;
+}
+
+export interface UsageKind {
+  /** What the files of projects are. web: recorded pages and answers of servers; data: entities, lists, manifests and logs. */
+  kind: "web" | "video" | "audio" | "image" | "document" | "archive" | "data" | "other";
+  bytes: number;
+  files: number;
+}
+
+export interface UsagePart {
+  /** derived: the search index and other data that Maruvan can make again. */
+  part: "captures" | "trash" | "derived" | "catalog" | "other";
+  bytes: number;
+  files: number;
+}
+
+export interface UsageProject {
+  project_id: string | null;
+  /** The catalog has the project, so it has a page. */
+  listed: boolean;
+  collection: string;
+  name: string;
+  title: string;
+  bytes: number;
+  files: number;
+  /** Bytes of interrupted captures, a part of bytes. */
+  unfinished: number;
+}
+
+export interface UsageRequest {
+  /** Count also when nothing seems to have changed since. */
+  again?: boolean;
 }
 
 export interface View {
@@ -1593,6 +1666,8 @@ export const OPERATIONS = {
   strategies: ["GET", "/strategies"],
   templates: ["GET", "/templates"],
   collections: ["GET", "/collections"],
+  usage: ["GET", "/storage/usage"],
+  count_usage: ["POST", "/storage/usage"],
   search: ["GET", "/search"],
   projects: ["GET", "/projects"],
   create_project: ["POST", "/projects"],
@@ -1681,6 +1756,10 @@ export interface Operations {
   templates: { path: undefined; query: undefined; body: undefined; answer: Templates; };
   /** Collections that have projects. */
   collections: { path: undefined; query: undefined; body: undefined; answer: Collections; };
+  /** What the storage takes on the disk, as it was counted last (FR-STO-10). */
+  usage: { path: undefined; query: undefined; body: undefined; answer: StorageUsage; };
+  /** Count what the storage takes on the disk, unless the last count still holds. The event ``usage.updated`` tells how far it is and when it is ready. */
+  count_usage: { path: undefined; query: undefined; body: UsageRequest; answer: StorageUsage; };
   /** Search in all captures of the storage (FR-SRCH-02). The first page has the facets. */
   search: { path: undefined; query: { q?: string; collection?: string | null; project?: string | null; kind?: string | null; platform?: string | null; type?: string | null; author?: string | null; since?: string | null; until?: string | null; sort?: "relevance" | "newest" | "oldest"; limit?: number; cursor?: string | null }; body: undefined; answer: SearchPage; };
   /** Projects, the last captured first. */

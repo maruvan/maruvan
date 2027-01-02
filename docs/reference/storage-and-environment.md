@@ -239,7 +239,8 @@ has too shares its space on the disk with it:
 - With the default [`payload_policy`](../guides/files-and-storage.md#where-file-bodies-go) such a file
   is not written into WARC a second time either.
 - Deleting a capture frees less than its size: what another capture has too stays. The sizes that the
-  commands show are those of the packages.
+  commands show are those of the packages; [`maruvan storage usage`](cli.md#maruvan-storage-usage) shows the space on the
+  disk (since 0.7).
 - A program that copies the storage without looking at links or clones makes whole files again. To
   move it to another disk, use [`maruvan storage move`](cli.md#maruvan-storage-move).
 - There is one copy on the disk, and a failing disk damages it in every capture. Keep a copy of the

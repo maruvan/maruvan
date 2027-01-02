@@ -183,6 +183,13 @@ def project_states(catalog: Catalog) -> dict[str, dt.datetime]:
         return {str(row.id): row.updated_at for row in rows}
 
 
+def project_titles(catalog: Catalog) -> dict[str, str]:
+    """The titles of all projects by their ids."""
+    with catalog.read() as conn:
+        rows = conn.execute(select(projects.c.id, projects.c.title, projects.c.name))
+        return {str(row.id): row.title or row.name for row in rows}
+
+
 def compared_captures(catalog: Catalog, capture_ids: Collection[str]) -> list[str]:
     """Those of these captures whose differences from the ones before are counted."""
     if not capture_ids:

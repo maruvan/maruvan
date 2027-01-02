@@ -68,6 +68,8 @@ EVENTS = {
     "recognized now, or it is ready.",
     "search.updated": "pending: the captures that the search does not know yet; unread_documents: "
     "the files that it knows by name only. ready: it knows more than before, so ask again.",
+    "usage.updated": "state (counting, ready, failed) and files: how many files of the storage are "
+    "counted. When it is ready, ask for the new count.",
     "storage.warning": "kind (away, back, low_space, damaged, worker) and message.",
 }
 
